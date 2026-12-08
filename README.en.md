@@ -67,7 +67,9 @@ Your antivirus will still complain, and that is expected: TuneFree injects code 
 
 ## Features
 
-- 🎵 Batch decryption of `.mflac` / `.mgg`, walks subfolders automatically
+- 🔓 Batch decryption of `.mflac` / `.mgg`, walks subfolders automatically
+- 📁 `FLAC` / `OGG` / `MP3` files already in the folder show up in the library and play on double-click — no conversion first. The app's own `output` folder is never treated as songs
+- 🔁 A `转mp3` button on the `OGG` / `FLAC` categories: keep the source, pick a bitrate, convert only the checked rows; existing MP3s are skipped by default
 - 🎚 `320k` MP3 by default; keep the decrypted lossless files with one checkbox. Tick **decrypt only** to stop after restoring files (`.mflac` → `FLAC`, `.mgg` → `OGG`)
 - 🏷 Tags first: when a file carries `TITLE` / `ARTIST`, they win over noisy file names
 - 🏷 Format pills tell you where each track stands: `MFLAC` / `MGG` not decrypted yet, `FLAC` / `OGG` decrypted, `MP3` converted

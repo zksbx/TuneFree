@@ -14,6 +14,7 @@ import threading
 import urllib.request
 import webbrowser
 from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
 from PySide6.QtCore import *
 from PySide6.QtWidgets import *
 from PySide6.QtGui import *
@@ -83,7 +84,7 @@ try:  # 版本号统一放在 version.py，老版本打包里没有这个文件�
         SITE_URL, SITE_PRIMARY, SITE_PAGE,
     )
 except Exception:  # pragma: no cover
-    VERSION = "3.1.3"
+    VERSION = "3.1.4"
     DOWNLOAD_URL = ""
     SITE_URL = "https://zksbx.github.io/TuneFree/"
     SITE_PRIMARY = SITE_URL
@@ -1281,7 +1282,7 @@ PALETTE = {name: dict(colors) for name, colors in PALETTE_BASE.items()}
 
 STATUS_TEXT = {
     "pending": "待转换", "ready": "待转换", "working": "处理中",
-    "done": "已完成", "failed": "失败", "skipped": "已跳过",
+    "done": "已完成", "failed": "失败", "skipped": "已跳过", "local": "本地",
 }
 
 # -------------------- 配色方案 --------------------
@@ -1436,6 +1437,7 @@ STATUS_STYLE = {
     "done": ("ok_soft", "ok"),
     "failed": ("fail_soft", "fail"),
     "skipped": ("chip", "sub"),
+    "local": ("ok_soft", "ok"),
 }
 
 # 文件名识别格式：文件名里哪一段是歌名、哪一段是歌手
@@ -1645,7 +1647,11 @@ def format_pills(track, view="all", select_mode=False, has_mp3=False, has_flac=F
         # 选择模式下 MP3 自己就是一行，源文件行不再重复同一个胶囊
         pills.append(("MP3", c["accent_soft"], c["accent"]))
     if not pills:
-        pills.append((src_ext.upper() or "?", c["chip"], c["sub"]))
+        if getattr(track, "is_plain", False):
+            # 本地明文文件自己就是能放的音频，用「已完成」同色的胶囊
+            pills.append((src_ext.upper() or "?", c["ok_soft"], c["ok"]))
+        else:
+            pills.append((src_ext.upper() or "?", c["chip"], c["sub"]))
 
     # 切到某个具体格式后，这一列只留该格式的胶囊
     key = (view or "all").lower()
@@ -3541,6 +3547,207 @@ class NotifyToast(QFrame):
 
 
 # -------------------- 设置页 --------------------
+class ConvertDialog(QDialog):
+    """「转mp3」小窗：保留源文件 / 码率 / 已存在时怎么办。"""
+
+    def __init__(self, parent, kind, count, bitrate="320k"):
+        super().__init__(parent)
+        self.kind = kind
+        self.count = int(count)
+        self.setWindowFlags(Qt.FramelessWindowHint | Qt.Dialog)
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.setModal(True)
+        if parent is not None:
+            self.setGeometry(parent.geometry())
+        self.setStyleSheet("QFrame#convVeil { background: rgba(16, 16, 16, 0.34); }")
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        veil = QFrame()
+        veil.setObjectName("convVeil")
+        root.addWidget(veil)
+        outer = QVBoxLayout(veil)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addStretch(1)
+        line = QHBoxLayout()
+        line.addStretch(1)
+        card = QFrame()
+        card.setObjectName("optPanel")
+        card.setFixedWidth(368)
+        shadow = QGraphicsDropShadowEffect(card)
+        shadow.setBlurRadius(38)
+        shadow.setColor(QColor(0, 0, 0, 120))
+        shadow.setOffset(0, 10)
+        card.setGraphicsEffect(shadow)
+        line.addWidget(card, 0, Qt.AlignVCenter)
+        line.addStretch(1)
+        outer.addLayout(line)
+        outer.addStretch(1)
+
+        lay = QVBoxLayout(card)
+        lay.setContentsMargins(24, 22, 24, 20)
+        lay.setSpacing(0)
+
+        title = QLabel("%s 转 MP3" % kind.upper())
+        title.setObjectName("optTitle")
+        lay.addWidget(title)
+        hint = QLabel("共 %d 个文件 · 输出到 output/mp3" % self.count)
+        hint.setObjectName("optHint")
+        lay.addWidget(hint)
+        lay.addSpacing(16)
+
+        self.cb_keep = QCheckBox("保留源文件（原文件不动）")
+        self.cb_keep.setChecked(True)
+        lay.addWidget(self.cb_keep)
+        lay.addSpacing(16)
+
+        cap = QLabel("MP3 码率")
+        cap.setObjectName("fieldLabel")
+        lay.addWidget(cap)
+        lay.addSpacing(8)
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(16)
+        grid.setVerticalSpacing(10)
+        self.rb_bitrate = {}
+        known = ("320k", "256k", "192k", "128k")
+        pick = bitrate if bitrate in known else "320k"
+        for i, (value, text) in enumerate((("320k", "320 kbps · 最高"), ("256k", "256 kbps"),
+                                           ("192k", "192 kbps"), ("128k", "128 kbps · 体积小"))):
+            rb = QRadioButton(text)
+            rb.setCursor(Qt.PointingHandCursor)
+            rb.setChecked(value == pick)
+            self.rb_bitrate[value] = rb
+            grid.addWidget(rb, i // 2, i % 2)
+        lay.addLayout(grid)
+        lay.addSpacing(16)
+
+        cap2 = QLabel("已存在同名 MP3")
+        cap2.setObjectName("fieldLabel")
+        lay.addWidget(cap2)
+        lay.addSpacing(8)
+        row2 = QHBoxLayout()
+        row2.setSpacing(22)
+        self.rb_skip = QRadioButton("跳过（保留已有文件）")
+        self.rb_over = QRadioButton("覆盖")
+        for rb in (self.rb_skip, self.rb_over):
+            rb.setCursor(Qt.PointingHandCursor)
+            row2.addWidget(rb)
+        self.rb_skip.setChecked(True)
+        row2.addStretch(1)
+        lay.addLayout(row2)
+        lay.addSpacing(20)
+
+        btns = QHBoxLayout()
+        btns.addStretch(1)
+        cancel = QPushButton("取消")
+        cancel.setObjectName("ghostBtn")
+        cancel.setCursor(Qt.PointingHandCursor)
+        cancel.setFixedHeight(32)
+        cancel.clicked.connect(self.reject)
+        btns.addWidget(cancel)
+        ok = QPushButton("开始转换")
+        ok.setObjectName("primaryBtn")
+        ok.setCursor(Qt.PointingHandCursor)
+        ok.setFixedHeight(32)
+        ok.clicked.connect(self.accept)
+        btns.addWidget(ok)
+        lay.addLayout(btns)
+
+    # ---- 结果 ----
+    @property
+    def keep_source(self):
+        return bool(self.cb_keep.isChecked())
+
+    @property
+    def overwrite(self):
+        return bool(self.rb_over.isChecked())
+
+    @property
+    def bitrate(self):
+        for value, rb in self.rb_bitrate.items():
+            if rb.isChecked():
+                return value
+        return "320k"
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key_Escape:
+            self.reject()
+            return
+        super().keyPressEvent(event)
+
+
+class ConvertWorker(QThread):
+    """独立「转mp3」：只转码、不解密，源文件默认一律保留。"""
+
+    tick = Signal(int, int)
+    all_done = Signal(int, int, int)
+
+    def __init__(self, jobs, bitrate, overwrite, parent=None):
+        super().__init__(parent)
+        self.jobs = list(jobs)          # [(src, dst, keep_src)]
+        self.bitrate = main.sanitize_bitrate(bitrate)
+        self.overwrite = bool(overwrite)
+        self.stopped = False
+
+    def cancel(self):
+        self.stopped = True
+
+    def run(self):
+        total = len(self.jobs)
+        ok = skip = fail = 0
+        done = 0
+        lock = threading.Lock()
+        ffmpeg = main.ffmpeg_path()
+
+        def one(job):
+            nonlocal ok, skip, fail, done
+            src, dst, keep_src = job
+            if self.stopped:
+                return
+            if os.path.exists(dst) and not self.overwrite:
+                state = "skip"
+            elif main.converter.convert_to_mp3(src, dst, ffmpeg, self.bitrate):
+                state = "ok"
+                if not keep_src:
+                    self._drop_source(src)
+            else:
+                state = "fail"
+            with lock:
+                if state == "ok":
+                    ok += 1
+                elif state == "skip":
+                    skip += 1
+                else:
+                    fail += 1
+                done += 1
+                n = done
+            try:
+                self.tick.emit(n, total)
+            except RuntimeError:
+                pass
+
+        workers = max(1, min(4, total))
+        try:
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                list(pool.map(one, self.jobs))
+        except Exception:
+            logging.debug("转码线程池异常", exc_info=True)
+        try:
+            self.all_done.emit(ok, skip, fail)
+        except RuntimeError:
+            pass
+
+    @staticmethod
+    def _drop_source(src):
+        """取消勾选「保留源文件」时才删，而且只删 output 里本程序生成的产物。"""
+        try:
+            if "output" not in Path(src).parts:
+                return
+        except Exception:
+            return
+        main.force_remove(src)
+
+
 class SettingsDialog(QDialog):
     """配色方案、字号、文件名格式、缓存，都收在这一页。
 
@@ -4118,6 +4325,7 @@ class TuneFreeWindow(QMainWindow):
         self.input_dir = ""
         self._runner = None
         self._runner_thread = None
+        self._conv_thread = None
         self._lyric_req = None
         self._lyric_cache = {}
         self._current_track = None
@@ -4404,7 +4612,7 @@ class TuneFreeWindow(QMainWindow):
             btn.setText("松开导入")
         else:
             name = os.path.basename(self.input_dir.rstrip("\\/")) if self.input_dir else ""
-            btn.setText(name or "选择存放 .mflac / .mgg 的文件夹…")
+            btn.setText(name or "选择存放歌曲的文件夹…")
 
     # ---------- 迷你播放器 ----------
     def _ensure_mini(self):
@@ -4602,13 +4810,13 @@ class TuneFreeWindow(QMainWindow):
         lay.addWidget(self.brand_label)
 
         # 文件夹胶囊：直接显示当前目录名，点一下换目录
-        self.folder_btn = QPushButton("选择存放 .mflac / .mgg 的文件夹…")
+        self.folder_btn = QPushButton("选择存放歌曲的文件夹…")
         self.folder_btn.setObjectName("folderBtn")
         self.folder_btn.setFixedHeight(36)
         self.folder_btn.setMaximumWidth(330)
         self.folder_btn.setMinimumWidth(180)
         self.folder_btn.setCursor(Qt.PointingHandCursor)
-        self.folder_btn.setToolTip("选一个文件夹，程序会列出里面所有 .mflac / .mgg，转成 MP3")
+        self.folder_btn.setToolTip("选一个文件夹，程序会列出里面的 .mflac / .mgg 和 FLAC、OGG、MP3，加密的转成 MP3")
         self.folder_btn.clicked.connect(self.choose_folder)
         lay.addWidget(self.folder_btn)
 
@@ -4685,6 +4893,16 @@ class TuneFreeWindow(QMainWindow):
         left.addWidget(self.count_label)
         row.addLayout(left, 0)
         row.addStretch(1)
+        # 切到 OGG / FLAC 分类时，标题右侧出现「转mp3」：只转当前分类，单独走
+        # 一条转码线程，不碰「开始转换」那套解密流程
+        self.conv_btn = QPushButton("转mp3")
+        self.conv_btn.setObjectName("pillBtn")
+        self.conv_btn.setFixedHeight(32)
+        self.conv_btn.setCursor(Qt.PointingHandCursor)
+        self.conv_btn.setToolTip("把当前分类里的音频转成 MP3")
+        self.conv_btn.setVisible(False)
+        self.conv_btn.clicked.connect(self.on_convert_clicked)
+        row.addWidget(self.conv_btn, 0, Qt.AlignVCenter)
         # 标题右侧这块空地放任务进度：解密、转码两条同时走
         self.task_panel = TaskPanel(self)
         self.task_panel.setVisible(False)
@@ -4767,7 +4985,7 @@ class TuneFreeWindow(QMainWindow):
         self.view.setModel(self.model)
         lay.addWidget(self.view, 1)
 
-        self.empty_hint = QLabel("选一个文件夹，这里会列出所有 .mflac / .mgg")
+        self.empty_hint = QLabel("选一个文件夹，这里会列出里面的歌曲")
         self.empty_hint.setObjectName("metaText")
         self.empty_hint.setAlignment(Qt.AlignCenter)
         self.empty_hint.setParent(self.view.viewport())
@@ -5482,7 +5700,7 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
     # ================= 文件夹 / 扫描 =================
     def choose_folder(self):
         start = self.input_dir or str(Path.home())
-        path = QFileDialog.getExistingDirectory(self, "选择含 .mflac / .mgg 的文件夹", start)
+        path = QFileDialog.getExistingDirectory(self, "选择歌曲文件夹", start)
         if path:
             self.set_input_dir(path, block=False)
 
@@ -5542,7 +5760,8 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
                 session = None
         try:
             tracks = scanner.scan(self.input_dir, session=session, cover_dir=cover_dir,
-                                  name_format=self.name_format)
+                                  name_format=self.name_format,
+                                  exclude_dirs=[os.path.join(self.input_dir, "output")])
         except Exception as e:
             self._finish_scan(token, [], session, str(e) or "扫描失败")
             return
@@ -5593,8 +5812,6 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
     def lookup_cover(self, track):
         """看缓存里有没有这张封面（之前下过就不重复请求）。"""
         try:
-            import lyrics as lyric_mod
-            store = lyric_mod.LyricStore(lyric_mod.default_cache_dir())
             hit = self._lyric_cache.get(track.name)
             if hit and hit.get("cover"):
                 return hit["cover"]
@@ -5603,9 +5820,19 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
             return ""
 
     def mark_existing_outputs(self):
-        """之前已经转好的 MP3 直接认出来：状态显示「已完成」，也能直接播放。"""
-        folder = os.path.join(self.input_dir or "", "output", "mp3")
-        if not self.input_dir or not os.path.isdir(folder):
+        """之前已经转好的 MP3、已经解密出来的无损文件，都直接认出来。"""
+        self._lossless_names = set()
+        if not self.input_dir:
+            return
+        for sub in ("flac", "ogg"):
+            sub_dir = os.path.join(self.input_dir, "output", sub)
+            if os.path.isdir(sub_dir):
+                try:
+                    self._lossless_names.update(os.listdir(sub_dir))
+                except OSError:
+                    pass
+        folder = os.path.join(self.input_dir, "output", "mp3")
+        if not os.path.isdir(folder):
             return
         for track in self.tracks:
             stem = Path(track.path).stem
@@ -5634,22 +5861,50 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
             style.polish(self.conn_pill)
 
     def fill_local_covers(self):
-        """先用 QQ 音乐自己的图片缓存补封面（离线、只读，不写任何文件）。"""
+        """先用 QQ 音乐自己的图片缓存补封面（离线、只读，不写任何文件）。
+
+        以前一次性跑 400 首、每首都要列一遍缓存目录，主线程要卡一秒多；
+        现在拆成小批：每批 12 首、间隔 16ms，列表照常能滚，封面一张张补上来。
+        """
         empty = [t for t in self.tracks if not t.cover_path]
         if not empty:
             return
         try:
-            import coverart
+            import coverart as cover_mod
         except Exception:
             return
+        self._cover_mod = cover_mod
+        self._cover_queue = empty[:400]
+        if getattr(self, "_cover_timer", None) is None:
+            self._cover_timer = QTimer(self)
+            self._cover_timer.timeout.connect(self._cover_step)
+        if not self._cover_timer.isActive():
+            self._cover_timer.start(16)
+
+    def _cover_step(self):
+        queue = getattr(self, "_cover_queue", None) or []
+        take, self._cover_queue = queue[:12], queue[12:]
+        cover_mod = getattr(self, "_cover_mod", None)
+        timer = getattr(self, "_cover_timer", None)
+        if not take or cover_mod is None:
+            if timer is not None:
+                timer.stop()
+            return
         changed = False
-        for track in empty[:400]:
-            path = coverart.find_cover(track.artist, track.album)
+        for track in take:
+            if track.cover_path:
+                continue
+            try:
+                path = cover_mod.find_cover(track.artist, track.album)
+            except Exception:
+                path = ""
             if path:
                 track.cover_path = path
                 changed = True
         if changed:
             self.view.viewport().update()
+        if not self._cover_queue and timer is not None:
+            timer.stop()
 
     def load_covers_online(self):
         """后台把封面补齐（QQ 音乐的文件里没有封面，只能联网找）。"""
@@ -5787,7 +6042,16 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
 
     def is_converted(self, track):
         """这首歌是不是已经解密/转好了（还没动的 mflac、mgg 不算）。"""
-        return bool(track.output) or track.status in ("done", "skipped")
+        if getattr(track, "is_plain", False):
+            return True
+        if bool(track.output) or track.status in ("done", "skipped"):
+            return True
+        # 只解密、没转 MP3 的情况：output/flac、output/ogg 里有文件也算处理过
+        names = getattr(self, "_lossless_names", None)
+        if names:
+            stem = Path(track.path).stem
+            return (stem + ".flac") in names or (stem + ".ogg") in names
+        return False
 
     def refresh_view(self, rebuild_side=True):
         rows = self.base_rows()
@@ -5795,23 +6059,26 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         kind = self.filter_kind
         if kind == "mp3":
             if self.select_mode:
-                rows = [t for t in rows if t.is_out and t.out_kind == "mp3"]
+                rows = [t for t in rows if (t.is_out and t.out_kind == "mp3")
+                        or (t.is_plain and not t.is_out and t.kind == "mp3")]
             else:
-                rows = [t for t in rows if self.has_mp3(t)]
+                rows = [t for t in rows if self.has_mp3(t)
+                        or (t.is_plain and t.kind == "mp3")]
         elif kind == "enc":
             # 这一项回答「目录里有几首加密源文件」。解密不删源文件，所以转完也
             # 不该从这儿消失 —— 否则父项数字对不上 mflac + mgg 的和
-            rows = [t for t in rows if not t.is_out]
+            rows = [t for t in rows if not t.is_out and not t.is_plain]
         elif kind in ("mflac", "mgg"):
             # 容器分类回答「这堆文件是什么壳」，解没解密都算 —— 否则一解完
             # mgg 就从侧边栏消失，看着像文件丢了
-            rows = [t for t in rows if not t.is_out
+            rows = [t for t in rows if not t.is_out and not t.is_plain
                     and t.path.lower().endswith("." + kind)]
         elif kind in ("flac", "ogg"):
             if self.select_mode:
                 # 一行一个文件，这一栏只列真的躺在 output\flac 里的
-                rows = [t for t in rows if t.is_out and t.out_kind == "flac"
-                        and t.kind == kind]
+                rows = [t for t in rows
+                        if (t.is_out and t.out_kind == kind and t.kind == kind)
+                        or (t.is_plain and not t.is_out and t.kind == kind)]
             else:
                 # 只收已经转好的 —— 还躺在 mflac / mgg 里的歌归「未解密」
                 rows = [t for t in rows if not t.is_out and t.kind == kind
@@ -5832,6 +6099,7 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         self.rebuild_chips()
         self.update_count()
         self.update_empty_hint()
+        self._sync_convert_btn()
 
     def lossless_row(self, track):
         """解密保留下来的无损文件，在选择模式里也单独占一行。"""
@@ -5842,12 +6110,12 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         if row is None:
             row = scanner.Track(path)
             row.is_out = True
-            row.out_kind = "flac"
             self._out_rows[path] = row
         row.title = track.title
         row.artist = track.artist
         row.name = track.name
         row.kind = track.kind if track.kind in ("flac", "ogg") else "flac"
+        row.out_kind = row.kind
         row.ext = track.plain_ext
         row.plain_ext = track.plain_ext
         row.duration = track.duration
@@ -5904,6 +6172,8 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         return rows
 
     def status_bucket(self, track):
+        if getattr(track, "is_plain", False):
+            return "done"
         if track.status in ("done", "skipped"):
             return "done"
         if track.status == "failed":
@@ -5948,19 +6218,22 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         if key.startswith("kind:"):
             value = key.split(":", 1)[1]
             if value == "enc":
-                return [t for t in rows if not t.is_out]
+                return [t for t in rows if not t.is_out and not t.is_plain]
             if value == "mp3":
                 if self.select_mode:
-                    return [t for t in rows if t.is_out and t.out_kind == "mp3"]
-                return [t for t in rows if self.has_mp3(t)]
+                    return [t for t in rows if (t.is_out and t.out_kind == "mp3")
+                            or (t.is_plain and not t.is_out and t.kind == "mp3")]
+                return [t for t in rows if self.has_mp3(t)
+                        or (t.is_plain and t.kind == "mp3")]
             if value in ("mflac", "mgg"):
                 # 和 refresh_view 保持一致：容器分类不看解密状态
-                return [t for t in rows if not t.is_out
+                return [t for t in rows if not t.is_out and not t.is_plain
                         and t.path.lower().endswith("." + value)]
             if value in ("flac", "ogg"):
                 if self.select_mode:
-                    return [t for t in rows if t.is_out and t.out_kind == "flac"
-                            and t.kind == value]
+                    return [t for t in rows
+                            if (t.is_out and t.out_kind == value and t.kind == value)
+                            or (t.is_plain and not t.is_out and t.kind == value)]
                 return [t for t in rows if not t.is_out and t.kind == value
                         and self.is_converted(t)]
             return [t for t in rows if not t.is_out and t.kind == value]
@@ -6401,7 +6674,7 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
 
     def update_empty_hint(self):
         if not self.tracks:
-            self.empty_hint.setText("选一个文件夹，这里会列出所有 .mflac / .mgg")
+            self.empty_hint.setText("选一个文件夹，这里会列出里面的歌曲")
             self.empty_hint.show()
         elif not self.rows:
             self.empty_hint.setText("没有符合筛选条件的歌曲")
@@ -6470,6 +6743,95 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         return super().eventFilter(obj, event)
 
     # ================= 开始转换 =================
+    # ---------- 转 mp3（OGG / FLAC 分类） ----------
+    def _sync_convert_btn(self):
+        """只有当前分类是 OGG / FLAC 且真有文件时，标题右侧才出现「转mp3」。"""
+        btn = getattr(self, "conv_btn", None)
+        if btn is None:
+            return
+        kind = self.filter_kind
+        btn.setVisible(kind in ("ogg", "flac")
+                       and bool(self.tracks_for_key("kind:" + kind)))
+
+    def _convert_candidates(self, kind):
+        """当前分类里能转 MP3 的源文件：[(src, keep_src)]。"""
+        rows = self.tracks_for_key("kind:" + kind)
+        if self.select_mode:
+            rows = [t for t in rows if t.path in self.checked]
+        jobs = []
+        seen = set()
+        for track in rows:
+            keep = True
+            if track.is_out:
+                src = track.path                      # output/flac、output/ogg 里的产物
+                keep = False
+            elif getattr(track, "is_plain", False):
+                src = track.path                      # 本地原文件，永远保留
+            else:
+                src = self.lossless_path(track)       # 解密产物，按勾选决定留不留
+                keep = False
+            if not src or src in seen or not os.path.isfile(src):
+                continue
+            seen.add(src)
+            jobs.append((src, keep))
+        return jobs
+
+    def on_convert_clicked(self):
+        kind = self.filter_kind
+        if kind not in ("ogg", "flac"):
+            return
+        if self._conv_thread is not None and self._conv_thread.isRunning():
+            self.notify("正在转换，等这一轮结束", 2200)
+            return
+        candidates = self._convert_candidates(kind)
+        if not candidates:
+            if self.select_mode:
+                self.info("还没有勾选歌曲", "先在列表里勾选要转成 MP3 的歌。")
+            else:
+                self.info("没有可转换的文件", "当前分类里没有 %s 文件。" % kind.upper())
+            return
+        dlg = ConvertDialog(self, kind, len(candidates), self.current_bitrate())
+        if dlg.exec() != QDialog.Accepted:
+            return
+        mp3_dir = os.path.join(self.input_dir or "", "output", "mp3")
+        if not self.input_dir:
+            return
+        try:
+            os.makedirs(mp3_dir, exist_ok=True)
+        except OSError as e:
+            self.info("建不了输出目录", str(e))
+            return
+        jobs = []
+        for src, keep in candidates:
+            dst = os.path.join(mp3_dir, Path(src).stem + ".mp3")
+            jobs.append((src, dst, keep or dlg.keep_source))
+        self.set_status_visible(True)
+        self.task_panel.begin(0)
+        self.task_panel.set_convert(0, len(jobs))
+        self.task_panel.say("正在转 MP3")
+        self._conv_thread = ConvertWorker(jobs, dlg.bitrate, dlg.overwrite, self)
+        self._conv_thread.tick.connect(self.on_convert_tick)
+        self._conv_thread.all_done.connect(self.on_convert_finished)
+        self._conv_thread.start()
+        self.notify("开始转换 %d 个文件" % len(jobs), 2000)
+
+    def on_convert_tick(self, done, total):
+        self.task_panel.set_convert(done, total)
+
+    def on_convert_finished(self, ok, skip, fail):
+        self._conv_thread = None
+        self.task_panel.finish(ok, fail, skip)
+        self.invalidate_lossless()
+        self.mark_existing_outputs()
+        self.refresh_view()
+        bits = ["转好 %d 首" % ok]
+        if skip:
+            bits.append("跳过 %d 首" % skip)
+        if fail:
+            bits.append("失败 %d 首" % fail)
+        self.notify("，".join(bits), 4000)
+        self.hide_status_if_idle()
+
     def on_start_clicked(self):
         if self._runner_thread is not None and self._runner_thread.isRunning():
             self._runner.cancel()
@@ -6484,12 +6846,13 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
             self.choose_folder()
             if not self.input_dir:
                 return
-        pool = [t for t in self.rows if not t.is_out]
+        pool = [t for t in self.rows
+                if not t.is_out and not getattr(t, "is_plain", False)]
         targets = [t for t in pool if t.path in self.checked]
         if not targets:
             targets = pool
         if not targets:
-            self.info("没有可转换的歌", "先选一个含有 .mflac / .mgg 的文件夹。")
+            self.info("没有可转换的歌", "先选一个含有歌曲文件的文件夹。")
             return
         if self.select_mode:               # 开始转换就退回普通视图，别停在挑选状态
             self.set_select_mode(False)
@@ -6628,6 +6991,17 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         self.flush_side_refresh()      # 中途停止（没 summary）也要把计数补上
         if not getattr(self, "_run_summary_seen", False):
             self.task_panel.finish()       # 中途停止、没等到 summary：别让进度条一直挂着
+        self.hide_status_if_idle()
+
+    def hide_status_if_idle(self):
+        """解密/转换都结束了就把状态列收起来，别一直占着位置。"""
+        busy_run = self._runner_thread is not None and self._runner_thread.isRunning()
+        busy_conv = getattr(self, "_conv_thread", None) is not None \
+            and self._conv_thread.isRunning()
+        if busy_run or busy_conv or not self.show_status:
+            return
+        self.set_status_visible(False)
+        self.refresh_view()
 
     def show_completion_dialog(self, ok, fail, skip, elapsed, paused=False, reason=""):
         if ok == 0 and fail == 0 and not paused:
@@ -6783,6 +7157,17 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         if lp and os.path.isfile(lp):
             ext = (os.path.splitext(lp)[1] or "").lstrip(".").lower()
             files.append((ext.upper() or "FLAC", lp))
+        if getattr(track, "is_plain", False) and os.path.isfile(track.path):
+            ext = (track.ext or "").lstrip(".").lower()
+            files.insert(0, (ext.upper() or "AUDIO", track.path))
+        # 去重时被合并掉的明文副本：源文件还在就也列出来，用户想听哪版都行
+        for alt in getattr(track, "alts", []):
+            if not alt or not os.path.isfile(alt):
+                continue
+            if any(alt == p for _label, p in files):
+                continue
+            ext = (os.path.splitext(alt)[1] or "").lstrip(".").lower()
+            files.append((ext.upper() or "AUDIO", alt))
         return files
 
     def show_format_menu(self, global_pos=None):
@@ -7356,6 +7741,7 @@ class ScanWorker(QThread):
             tracks = scanner.scan(
                 self.input_dir, session=ses, cover_dir=self.cover_dir,
                 name_format=self.name_format,
+                exclude_dirs=[os.path.join(self.input_dir, "output")],
                 on_item=self._item, on_progress=self._tick,
             )
         except Exception as e:

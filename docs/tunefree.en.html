@@ -241,7 +241,7 @@
     </div>
     <p class="cta-hint">The mirror is on <b>Lanzou</b> — no login, no sign-up. Access code <span class="pwd-pill">0211</span> is copied for you when you click.</p>
     <p class="meta">
-      <span id="verText">Latest v3.1.3</span>
+      <span id="verText">Latest v3.1.4</span>
     </p>
   </div>
 </header>
@@ -291,7 +291,8 @@
     <p class="sub">Decryption pulls the key from inside the running client; encoding is handed to ffmpeg.</p>
     <div class="grid">
       <div class="feat"><span class="ico">🔓</span><h3>Decrypts .mflac / .mgg</h3><p>It injects into the QQ Music process and calls its own decryption routine — no cloud service, no subscription.</p></div>
-      <div class="feat"><span class="ico">🎚️</span><h3>320k MP3 by default</h3><p>Decrypt, then encode straight to MP3 at 320k / 256k / 192k / 128k. Want the lossless files too? One checkbox in Convert options.</p></div>
+      <div class="feat"><span class="ico">📁</span><h3>Your own audio, straight in</h3><p>FLAC / OGG / MP3 files in the folder are listed and play on double-click — no conversion first. The app's own <code>output</code> folder is skipped.</p></div>
+      <div class="feat"><span class="ico">🎚️</span><h3>320k MP3 by default</h3><p>Decrypt, then encode straight to MP3 at 320k / 256k / 192k / 128k. Want the lossless files too? One checkbox in Convert options. The <code>转mp3</code> button on the OGG / FLAC categories re-runs it on demand and keeps the source by default.</p></div>
       <div class="feat"><span class="ico">🏷️</span><h3>See where each track stands</h3><p>The format pills show <code>MFLAC</code>/<code>MGG</code> before decryption, <code>FLAC</code>/<code>OGG</code> once decrypted, <code>MP3</code> when converted.</p></div>
       <div class="feat"><span class="ico">🗂️</span><h3>Filter pills</h3><p>All / undecrypted / each format, one click, with live counts. Hit <b>Filter</b> to keep only the artists you want.</p></div>
       <div class="feat"><span class="ico">🎧</span><h3>Preview and immersive player</h3><p>Double-click a row to play it; the player bar shows cover art and two lyric lines. Click the cover or <b>Immersive</b> for a full-page player with bilingual lyrics.</p></div>
@@ -312,15 +313,15 @@
     <p class="sub">GitHub is recommended — always the newest and the cleanest. Use the mirror when GitHub is unreachable.</p>
     <div class="dl">
       <div class="dl-main">
-        <div class="ver"><b id="verNum">v3.1.3</b><span class="badge">Latest</span></div>
+        <div class="ver"><b id="verNum">v3.1.4</b><span class="badge">Latest</span></div>
         <div class="filesize" id="sizeText">Windows 10 / 11 64-bit · Portable · Unzip and run · 73.2 MB download</div>
         <a class="btn btn-primary" id="dlPrimary" href="https://github.com/zksbx/TuneFree/releases/latest" target="_blank" rel="noopener">⬇ Download from GitHub</a>
         <ul class="changelog">
-          <li>Fixed batch conversion dying after ~100 songs: every decrypt used to take a whole song's memory inside QQ Music; it now streams in 4MB chunks with a fixed footprint</li>
-          <li>Free address space is checked every ten tracks, and the run pauses with a clear message before it runs out — already-converted files are skipped</li>
-          <li>Reading file headers during scan no longer leaks memory, so large libraries stay stable; out-of-memory errors are no longer reported as quality problems</li>
-          <li>Offline, Help and Support now open the built-in help page shipped with the app</li>
-          <li>The new interface, immersive player page, mini player, media keys and tray mode all landed in this cycle — see the feature grid above</li>
+          <li>Your own FLAC / OGG / MP3 files now show up in the library and play on double-click, no conversion needed — the app's own output folder is no longer scanned</li>
+          <li>The OGG and FLAC categories gained a 转mp3 (Convert to MP3) button: keep the source, pick a bitrate, and existing MP3s are skipped by default</li>
+          <li>OGG decrypted from <code>.mgg</code> now lands in <code>output/ogg</code> instead of mixing with FLAC</li>
+          <li>Large libraries open without the stall: covers are filled in batches in the background and the cover folder is listed once</li>
+          <li>Fixed "decrypt only" output not reappearing under the FLAC / OGG categories after a restart</li>
         </ul>
         <p class="meta" style="text-align:left;margin-top:14px">
           Older builds live on the <a href="https://github.com/zksbx/TuneFree/releases" target="_blank" rel="noopener">Releases page</a>.
@@ -460,7 +461,17 @@
 
     <details>
       <summary>Does it look inside subfolders?</summary>
-      <p>Yes — it scans every level below the folder you pick for <code>.mflac</code> / <code>.mgg</code>.</p>
+      <p>Yes — it scans every level below the folder you pick. <code>.mflac</code> / <code>.mgg</code> files get decrypted; FLAC / OGG / MP3 files are listed as they are. The app's own <code>output</code> folder is skipped so converted files never come back as new songs.</p>
+    </details>
+
+    <details>
+      <summary>Will my own FLAC / OGG / MP3 files be converted?</summary>
+      <p>No. Your files are only listed and played — the app never modifies them. To make MP3s, switch to the OGG or FLAC category and hit <code>转mp3</code> in the top right: the source is kept by default, the bitrate is selectable, and in select mode only the checked songs are converted.</p>
+    </details>
+
+    <details>
+      <summary>Where do converted files go?</summary>
+      <p>Inside the folder you picked: decrypted FLAC under <code>output/flac</code>, OGG under <code>output/ogg</code>, MP3 under <code>output/mp3</code>. After a restart they show up under the matching format category automatically.</p>
     </details>
 
     <details>

@@ -38,7 +38,7 @@ from converter import force_remove
 try:  # 版本号统一放在 version.py，打包时如果没带上就退回内置值
     from version import VERSION
 except Exception:
-    VERSION = "3.1.3"
+    VERSION = "3.1.4"
 
 # 打包成窗口程序后，父进程自己没有控制台；这时每启动一次 ffmpeg（控制台程序），
 # Windows 都会给它新建一个控制台窗口 —— 就是用户看到的一闪而过的黑框。
@@ -168,7 +168,7 @@ class Runner:
         self.no_mp3 = bool(no_mp3)
         # .mgg 解出来就是 Ogg，只解密时单独放 ogg 目录，不跟 FLAC 混在一起
         self.ogg_dir = ogg_dir or os.path.join(
-            os.path.dirname(os.path.abspath(mp3_dir)), "ogg")
+            os.path.dirname(self.mp3_dir), "ogg")
         self.force = bool(force)
         self.workers = workers
         self.on_event = on_event
@@ -239,9 +239,16 @@ class Runner:
     # ---------- 执行 ----------
     def _target_paths(self, track):
         stem = Path(track.path).stem
-        if self.no_mp3 and track.plain_ext == ".ogg":
-            # 只解密：Ogg 直接落到 ogg 目录，不经过转码
-            return os.path.join(self.ogg_dir, stem + ".ogg"), ""
+        if getattr(track, "is_plain", False):
+            # 本来就是 FLAC/OGG/MP3：源文件就是中间文件，不复制、不删
+            mp3_path = os.path.join(self.mp3_dir, stem + ".mp3")
+            return track.path, ("" if self.no_mp3 else mp3_path)
+        if track.plain_ext == ".ogg":
+            # .mgg 解出来是 Ogg，一律放 ogg 目录，不跟 FLAC 混
+            ogg_path = os.path.join(self.ogg_dir, stem + ".ogg")
+            if self.no_mp3:
+                return ogg_path, ""
+            return ogg_path, os.path.join(self.mp3_dir, stem + ".mp3")
         flac_path = os.path.join(self.flac_dir, stem + track.plain_ext)
         mp3_path = os.path.join(self.mp3_dir, stem + ".mp3")
         return flac_path, mp3_path
@@ -363,7 +370,7 @@ class Runner:
             self._emit("summary", result)
             return result
 
-        for folder in (self.flac_dir, self.mp3_dir, self.ogg_dir if self.no_mp3 else self.mp3_dir):
+        for folder in (self.flac_dir, self.ogg_dir, self.mp3_dir):
             try:
                 os.makedirs(folder, exist_ok=True)
             except OSError as e:
@@ -383,7 +390,39 @@ class Runner:
                 self._emit("item", {"track": track, "state": "decrypt", "message": "正在解密"})
 
                 flac_path, mp3_path = self._target_paths(track)
+                plain = getattr(track, "is_plain", False)
                 try:
+                    if plain:
+                        # 本地明文音频：没有解密这回事，源文件永远保留
+                        if self.no_mp3 or track.kind == "mp3":
+                            result["skip"] += 1
+                            track.status = "local"
+                            track.message = ("本地文件，无需解密" if self.no_mp3
+                                             else "已经是 MP3")
+                            self._emit("item", {"track": track, "state": "skip",
+                                                "message": track.message})
+                            self._emit("progress", {"phase": "解密", "done": done,
+                                                    "total": total})
+                            emit_progress("解密", done, total)
+                            continue
+                        if os.path.exists(mp3_path) and not self.force:
+                            result["skip"] += 1
+                            track.status = "skipped"
+                            track.message = "MP3 已存在"
+                            self._emit("item", {"track": track, "state": "skip",
+                                                "message": track.message})
+                            self._conv_done += 1
+                            self._emit("progress", {"phase": "转码", "done": self._conv_done,
+                                                    "total": self._conv_total})
+                        else:
+                            conv.submit(converter.Job(track.path, mp3_path, keep_src=True,
+                                                      force=self.force, track=track))
+                            self._emit("item", {"track": track, "state": "convert",
+                                                "message": "等待转码"})
+                        self._emit("progress", {"phase": "解密", "done": done, "total": total})
+                        emit_progress("解密", done, total)
+                        continue
+
                     if self.no_mp3:
                         # 只解密：直接解到目标位置（FLAC 或 Ogg），不转码也不算跳过
                         if os.path.exists(flac_path) and not self.force:
@@ -511,9 +550,12 @@ def _human_error(exc):
 
 # -------------------- 命令行 --------------------
 def parse_args(argv=None):
-    parser = argparse.ArgumentParser(description="解密 QQ音乐 mflac/mgg 文件并转换为 MP3")
-    parser.add_argument("-i", "--input", help="输入目录（包含 .mflac / .mgg 文件），默认为当前目录")
-    parser.add_argument("-o", "--output", help="输出根目录（默认：输入目录下的 output），其下自动创建 mp3 与 flac 两个子文件夹")
+    parser = argparse.ArgumentParser(
+        description="解密 QQ音乐 mflac/mgg 文件并转换为 MP3；目录里的 FLAC/OGG/MP3 会直接列出来")
+    parser.add_argument("-i", "--input",
+                        help="输入目录（存放 .mflac / .mgg，或 FLAC / OGG / MP3 等普通音频），默认为当前目录")
+    parser.add_argument("-o", "--output",
+                        help="输出根目录（默认：输入目录下的 output），其下自动创建 mp3、flac、ogg 三个子文件夹")
     parser.add_argument("--flac-dir", help="FLAC 输出目录（仅在 --keep-flac 时有效）")
     parser.add_argument("--mp3-dir", help="MP3 输出目录（覆盖默认）")
     parser.add_argument("-b", "--bitrate", default=DEFAULT_BITRATE, help="MP3 比特率，例如 128k, 192k, 320k (默认: 320k)")

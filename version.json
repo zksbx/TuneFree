@@ -1,5 +1,5 @@
 {
-  "version": "3.1.3",
+  "version": "3.1.4",
   "url": "https://github.com/zksbx/TuneFree/releases/latest",
-  "notes": "全新曲库界面、沉浸播放页与迷你播放器；断网可查帮助；修复批量转换约百首后 QQ音乐内存耗尽的问题"
+  "notes": "本地 OGG / FLAC / MP3 直接进曲库并能播放；FLAC、OGG 分类新增「转mp3」入口；大曲库打开不再卡顿"
 }
