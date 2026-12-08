@@ -84,7 +84,7 @@ try:  # 版本号统一放在 version.py，老版本打包里没有这个文件�
         SITE_URL, SITE_PRIMARY, SITE_PAGE,
     )
 except Exception:  # pragma: no cover
-    VERSION = "3.1.4"
+    VERSION = "3.1.5"
     DOWNLOAD_URL = ""
     SITE_URL = "https://zksbx.github.io/TuneFree/"
     SITE_PRIMARY = SITE_URL
@@ -3550,10 +3550,12 @@ class NotifyToast(QFrame):
 class ConvertDialog(QDialog):
     """「转mp3」小窗：保留源文件 / 码率 / 已存在时怎么办。"""
 
-    def __init__(self, parent, kind, count, bitrate="320k"):
+    def __init__(self, parent, kind, count, bitrate="320k", mp3_dir="", input_dir=""):
         super().__init__(parent)
         self.kind = kind
         self.count = int(count)
+        self.mp3_dir = mp3_dir or ""
+        self.input_dir = input_dir or ""
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.Dialog)
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setModal(True)
@@ -3591,8 +3593,10 @@ class ConvertDialog(QDialog):
         title = QLabel("%s 转 MP3" % kind.upper())
         title.setObjectName("optTitle")
         lay.addWidget(title)
-        hint = QLabel("共 %d 个文件 · 输出到 output/mp3" % self.count)
+        hint = QLabel(self._out_hint())
         hint.setObjectName("optHint")
+        if self.mp3_dir:
+            hint.setToolTip(self.mp3_dir)
         lay.addWidget(hint)
         lay.addSpacing(16)
 
@@ -3652,6 +3656,23 @@ class ConvertDialog(QDialog):
         ok.clicked.connect(self.accept)
         btns.addWidget(ok)
         lay.addLayout(btns)
+
+    def _out_hint(self):
+        """输出位置那行：能算相对路径就写相对的，太长再截中间。"""
+        path = self.mp3_dir
+        if not path:
+            return "共 %d 个文件 · 输出到 output/mp3" % self.count
+        shown = path
+        if self.input_dir:
+            try:
+                rel = os.path.relpath(path, self.input_dir)
+                if not rel.startswith(".."):
+                    shown = rel.replace("\\", "/")
+            except (ValueError, OSError):
+                pass
+        if len(shown) > 46:
+            shown = shown[:16] + "…" + shown[-27:]
+        return "共 %d 个文件 · 输出到 %s" % (self.count, shown)
 
     # ---- 结果 ----
     @property
@@ -3859,7 +3880,7 @@ class SettingsDialog(QDialog):
             ("look", (self._build_scheme_card(), self._build_color_card(),
                       self._build_font_card())),
             ("format", (self._build_name_card(),)),
-            ("behavior", (self._build_behavior_card(),)),
+            ("behavior", (self._build_behavior_card(), self._build_output_card())),
             ("cache", (self._build_cache_card(),)),
             ("about", (self._build_about_card(),)),
         )
@@ -4038,6 +4059,115 @@ class SettingsDialog(QDialog):
         else:
             tip.hide()
 
+    def _build_output_card(self):
+        card, lay = self._card(
+            "输出目录",
+            "解密、转码出来的文件放在哪。flac / ogg / mp3 三个子文件夹的结构不变，只换外面的根目录。")
+        self.out_follow = QRadioButton("跟随歌曲文件夹（默认）：放到 <歌曲文件夹>/output")
+        self.out_fixed = QRadioButton("固定目录：所有歌曲都往同一个地方输出")
+        group = QButtonGroup(self)
+        group.setExclusive(True)
+        for key, rb in (("follow", self.out_follow), ("fixed", self.out_fixed)):
+            group.addButton(rb)
+            rb.toggled.connect(lambda on, k=key: self._on_out_mode(k, on))
+            lay.addWidget(rb)
+
+        row = QWidget()
+        row_lay = QHBoxLayout(row)
+        row_lay.setContentsMargins(0, 0, 0, 0)
+        row_lay.setSpacing(8)
+        self.out_path = QLabel("")
+        self.out_path.setObjectName("setValue")
+        self.out_path.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.out_path.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        row_lay.addWidget(self.out_path, 1)
+        self.out_pick = QPushButton("选择…")
+        self.out_pick.setObjectName("setBtn")
+        self.out_pick.setFixedHeight(30)
+        self.out_pick.setCursor(Qt.PointingHandCursor)
+        self.out_pick.clicked.connect(lambda: self._pick_out_dir())
+        row_lay.addWidget(self.out_pick)
+        open_btn = QPushButton("打开")
+        open_btn.setObjectName("setBtn")
+        open_btn.setFixedHeight(30)
+        open_btn.setCursor(Qt.PointingHandCursor)
+        open_btn.clicked.connect(self._open_out_dir)
+        row_lay.addWidget(open_btn)
+        lay.addWidget(row)
+
+        self.out_tip = QLabel("")
+        self.out_tip.setObjectName("setHint")
+        self.out_tip.setWordWrap(True)
+        lay.addWidget(self.out_tip)
+        return card
+
+    def _refresh_out_row(self):
+        win = self.win
+        mode = win.output_mode()
+        root = win.output_root()
+        self.out_follow.setChecked(mode == "follow")
+        self.out_fixed.setChecked(mode == "fixed")
+        show = root or "（还没选歌曲文件夹）"
+        self.out_path.setText(show)
+        self.out_path.setToolTip(show)
+        if mode == "follow":
+            self.out_tip.setText("加密文件解到 output/flac、output/ogg，转好的 MP3 在 output/mp3。")
+        else:
+            self.out_tip.setText(
+                "所有歌曲都输出到这里，同样是 flac / ogg / mp3 三个子文件夹；"
+                "以前留在歌曲文件夹 output 里的文件也照样能认出来。")
+
+    def _on_out_mode(self, key, on):
+        if self._building or not on:
+            return
+        win = self.win
+        win.settings.setValue("ui/out_mode", key)
+        win.settings.sync()
+        if key == "fixed" and not win.fixed_output_dir():
+            self._pick_out_dir(from_radio=True)
+            return
+        self._refresh_out_row()
+        win.apply_output_settings()
+
+    def _pick_out_dir(self, from_radio=False):
+        win = self.win
+        start = win.fixed_output_dir() or win.input_dir or ""
+        folder = QFileDialog.getExistingDirectory(self, "选择输出目录", start)
+        base = os.path.abspath(win.input_dir) if win.input_dir else ""
+        rejected = False
+        if not folder:
+            rejected = True
+        else:
+            folder = os.path.abspath(folder)
+            if base and os.path.normcase(folder) == os.path.normcase(base):
+                win.notify("输出目录不能就是歌曲文件夹本身，换一个位置吧")
+                rejected = True
+        if rejected:
+            if from_radio:
+                self._building = True
+                self.out_follow.setChecked(True)
+                self._building = False
+                win.settings.setValue("ui/out_mode", "follow")
+                win.settings.sync()
+            self._refresh_out_row()
+            return
+        win.settings.setValue("ui/out_dir", folder)
+        win.settings.setValue("ui/out_mode", "fixed")
+        win.settings.sync()
+        self._building = True
+        self.out_fixed.setChecked(True)
+        self._building = False
+        self._refresh_out_row()
+        win.apply_output_settings()
+
+    def _open_out_dir(self):
+        win = self.win
+        path = win.output_root()
+        if not path:
+            win.notify("先选一个歌曲文件夹，或者指定输出目录")
+            return
+        win.open_path(path)
+
     def _build_cache_card(self):
         card, lay = self._card("缓存", "封面、歌词都缓存在这里；换位置或清掉都不会动歌。")
         self.cache_label = QLabel("")
@@ -4174,6 +4304,7 @@ class SettingsDialog(QDialog):
         }
         for key, cb in getattr(self, "behavior_checks", {}).items():
             cb.setChecked(bool(values.get(key, False)))
+        self._refresh_out_row()
         self._refresh_hotkey_tip()
         self._building = False
 
@@ -5697,6 +5828,76 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         self._apply_name_format(self.tracks)
         self.refresh_view()
 
+    # ================= 输出目录 =================
+    def output_mode(self):
+        """输出位置：follow=跟着歌曲文件夹（默认），fixed=固定的自定义目录。"""
+        s = getattr(self, "settings", None)
+        mode = str(s.value("ui/out_mode", "follow") or "follow").strip() if s is not None else "follow"
+        return mode if mode in ("follow", "fixed") else "follow"
+
+    def fixed_output_dir(self):
+        """固定的输出目录；没设或设得不对就返回空串（调用方回落到默认位置）。"""
+        s = getattr(self, "settings", None)
+        raw = str(s.value("ui/out_dir", "") or "").strip() if s is not None else ""
+        if not raw:
+            return ""
+        path = os.path.abspath(raw)
+        base = getattr(self, "input_dir", "") or ""
+        # 选成歌曲文件夹本身的话，转出来的文件会被当成新歌扫进列表，强制忽略
+        if base and os.path.normcase(path) == os.path.normcase(os.path.abspath(base)):
+            return ""
+        return path
+
+    def output_root(self, input_dir=None):
+        """当前的输出根目录（它的下面才是 mp3 / flac / ogg）。空串表示没有可用位置。"""
+        base = (input_dir if input_dir is not None else getattr(self, "input_dir", "")) or ""
+        if self.output_mode() == "fixed":
+            fixed = self.fixed_output_dir()
+            if fixed:
+                return fixed
+        if not base:
+            return ""
+        return os.path.join(base, "output")
+
+    def output_roots(self, input_dir=None):
+        """当前输出根 + 老的 `歌曲目录/output`：老版本转好的文件还得认得出来。"""
+        base = (input_dir if input_dir is not None else getattr(self, "input_dir", "")) or ""
+        primary = self.output_root(base)
+        roots = []
+        if primary:
+            roots.append(primary)
+        legacy = os.path.join(base, "output") if base else ""
+        known = {os.path.normcase(r) for r in roots}
+        if legacy and os.path.normcase(legacy) not in known:
+            roots.append(legacy)
+        return roots
+
+    def scan_excludes(self, input_dir=None):
+        """扫描要跳过的目录：只跳落在歌曲文件夹里面的输出根（含老的 output）。"""
+        base = os.path.abspath(input_dir or getattr(self, "input_dir", "") or "")
+        if not base:
+            return []
+        out = []
+        base_key = os.path.normcase(base)
+        for root in self.output_roots(base):
+            try:
+                path = os.path.abspath(root)
+                if os.path.normcase(os.path.commonpath([base, path])) == base_key:
+                    if path not in out:
+                        out.append(path)
+            except (ValueError, OSError):
+                continue
+        return out
+
+    def apply_output_settings(self):
+        """设置里换了输出位置：重新认一遍磁盘上的产物，再刷新列表。"""
+        try:
+            self.mark_existing_outputs()
+        except Exception:
+            pass
+        self._lossless_cache = {}
+        self.refresh_view()
+
     # ================= 文件夹 / 扫描 =================
     def choose_folder(self):
         start = self.input_dir or str(Path.home())
@@ -5734,7 +5935,8 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         self.start_btn.setEnabled(False)
         self._stop_thread(self._scan_worker, 300)
         worker = ScanWorker(self.input_dir, self.name_format,
-                            self.cache_path("covers"), self)
+                            self.cache_path("covers"), self,
+                            exclude_dirs=self.scan_excludes())
         worker.progress.connect(
             lambda done, total, part, t=token: self._on_scan_progress(t, done, total, part))
         worker.finished_scan.connect(
@@ -5761,7 +5963,7 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         try:
             tracks = scanner.scan(self.input_dir, session=session, cover_dir=cover_dir,
                                   name_format=self.name_format,
-                                  exclude_dirs=[os.path.join(self.input_dir, "output")])
+                                  exclude_dirs=self.scan_excludes())
         except Exception as e:
             self._finish_scan(token, [], session, str(e) or "扫描失败")
             return
@@ -5820,24 +6022,36 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
             return ""
 
     def mark_existing_outputs(self):
-        """之前已经转好的 MP3、已经解密出来的无损文件，都直接认出来。"""
+        """之前已经转好的 MP3、已经解密出来的无损文件，都直接认出来。
+
+        输出位置可能是自定义的固定目录，也可能还留在老版本用的 `歌曲目录/output`，
+        两个根都认（当前根优先），换过位置也不至于让已转好的文件突然消失。
+        """
         self._lossless_names = set()
         if not self.input_dir:
             return
-        for sub in ("flac", "ogg"):
-            sub_dir = os.path.join(self.input_dir, "output", sub)
-            if os.path.isdir(sub_dir):
-                try:
-                    self._lossless_names.update(os.listdir(sub_dir))
-                except OSError:
-                    pass
-        folder = os.path.join(self.input_dir, "output", "mp3")
-        if not os.path.isdir(folder):
+        roots = self.output_roots()
+        for root in roots:
+            for sub in ("flac", "ogg"):
+                sub_dir = os.path.join(root, sub)
+                if os.path.isdir(sub_dir):
+                    try:
+                        self._lossless_names.update(os.listdir(sub_dir))
+                    except OSError:
+                        pass
+        mp3_dirs = [os.path.join(root, "mp3") for root in roots]
+        mp3_dirs = [d for d in mp3_dirs if os.path.isdir(d)]
+        if not mp3_dirs:
             return
         for track in self.tracks:
             stem = Path(track.path).stem
-            mp3 = os.path.join(folder, stem + ".mp3")
-            if os.path.exists(mp3):
+            mp3 = ""
+            for folder in mp3_dirs:
+                candidate = os.path.join(folder, stem + ".mp3")
+                if os.path.exists(candidate):
+                    mp3 = candidate
+                    break
+            if mp3:
                 track.output = mp3
                 try:
                     track.output_size = os.path.getsize(mp3)
@@ -5950,13 +6164,14 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
             return ""
         try:
             stem = Path(track.path).stem
-            root = os.path.join(self.input_dir or "", "output")
             name = stem + track.plain_ext
-            for folder in (os.path.join(root, "flac"), os.path.join(root, "ogg")):
-                candidate = os.path.join(folder, name)
-                if os.path.exists(candidate):
-                    return candidate
-            return os.path.join(root, "flac", name)
+            roots = self.output_roots() or [os.path.join(self.input_dir or "", "output")]
+            for root in roots:
+                for folder in (os.path.join(root, "flac"), os.path.join(root, "ogg")):
+                    candidate = os.path.join(folder, name)
+                    if os.path.exists(candidate):
+                        return candidate
+            return os.path.join(roots[0], "flac", name)
         except (OSError, ValueError):
             return ""
 
@@ -6790,11 +7005,14 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
             else:
                 self.info("没有可转换的文件", "当前分类里没有 %s 文件。" % kind.upper())
             return
-        dlg = ConvertDialog(self, kind, len(candidates), self.current_bitrate())
+        dlg = ConvertDialog(self, kind, len(candidates), self.current_bitrate(),
+                            mp3_dir=os.path.join(self.output_root(), "mp3") if self.output_root() else "",
+                            input_dir=self.input_dir or "")
         if dlg.exec() != QDialog.Accepted:
             return
-        mp3_dir = os.path.join(self.input_dir or "", "output", "mp3")
-        if not self.input_dir:
+        mp3_dir = os.path.join(self.output_root(), "mp3") if self.output_root() else ""
+        if not mp3_dir:
+            self.info("没有输出位置", "先选一个歌曲文件夹，或者在设置里指定一个输出目录。")
             return
         try:
             os.makedirs(mp3_dir, exist_ok=True)
@@ -6857,7 +7075,10 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         if self.select_mode:               # 开始转换就退回普通视图，别停在挑选状态
             self.set_select_mode(False)
 
-        root = os.path.join(self.input_dir, "output")
+        root = self.output_root()
+        if not root:
+            self.info("没有输出位置", "先选一个歌曲文件夹，或者在设置里指定一个输出目录。")
+            return
         runner = main.Runner(
             self.input_dir,
             flac_dir=os.path.join(root, "flac"),
@@ -7069,7 +7290,8 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
             row.addWidget(log_btn)
         open_btn = QPushButton("打开输出目录")
         open_btn.setObjectName("secondaryBtn")
-        open_btn.clicked.connect(lambda: self.open_path(os.path.join(self.input_dir, "output")))
+        open_btn.clicked.connect(
+            lambda: self.open_path(self.output_root() or os.path.join(self.input_dir or "", "output")))
         row.addWidget(open_btn)
         close_btn = QPushButton("关闭")
         close_btn.setObjectName("primaryBtn")
@@ -7717,11 +7939,12 @@ class ScanWorker(QThread):
 
     CHUNK = 20
 
-    def __init__(self, input_dir, name_format, cover_dir, parent=None):
+    def __init__(self, input_dir, name_format, cover_dir, parent=None, exclude_dirs=None):
         super().__init__(parent)
         self.input_dir = input_dir
         self.name_format = name_format
         self.cover_dir = cover_dir
+        self.exclude_dirs = list(exclude_dirs or [])
         self.session = None
         self._partial = []
         self._last = 0
@@ -7741,7 +7964,7 @@ class ScanWorker(QThread):
             tracks = scanner.scan(
                 self.input_dir, session=ses, cover_dir=self.cover_dir,
                 name_format=self.name_format,
-                exclude_dirs=[os.path.join(self.input_dir, "output")],
+                exclude_dirs=self.exclude_dirs,
                 on_item=self._item, on_progress=self._tick,
             )
         except Exception as e:

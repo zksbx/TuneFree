@@ -1,5 +1,5 @@
 {
-  "version": "3.1.4",
+  "version": "3.1.5",
   "url": "https://github.com/zksbx/TuneFree/releases/latest",
-  "notes": "本地 OGG / FLAC / MP3 直接进曲库并能播放；FLAC、OGG 分类新增「转mp3」入口；大曲库打开不再卡顿"
+  "notes": "输出目录可以固定到任意位置，换位置后以前的产物仍然认得出来"
 }

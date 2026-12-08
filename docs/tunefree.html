@@ -241,7 +241,7 @@
     </div>
     <p class="cta-hint">备用通道是<b>蓝奏云</b>：不用登录、不用注册。提取码 <span class="pwd-pill">0211</span>，点按钮会自动复制。</p>
     <p class="meta">
-      <span id="verText">最新版本 v3.1.4</span>
+      <span id="verText">最新版本 v3.1.5</span>
     </p>
   </div>
 </header>
@@ -301,6 +301,7 @@
       <div class="feat"><span class="ico">📥</span><h3>拖进来就开始</h3><p>把文件夹拖到窗口上就能扫描；媒体键、<code>Ctrl+O</code>、<code>Ctrl+F</code>、<code>Ctrl+R</code> 这些快捷键也都配好了。</p></div>
       <div class="feat"><span class="ico">🔔</span><h3>托盘常驻与完成通知</h3><p>关窗口不退出，转换在后台继续跑；转完发一条系统通知，点托盘图标就回来。</p></div>
       <div class="feat"><span class="ico">🎨</span><h3>配色和字号自己调</h3><p>浅色 / 深色内置，还能存三套自定义配色；主界面和歌词字号分开调。</p></div>
+      <div class="feat"><span class="ico">💾</span><h3>输出目录自己定</h3><p>默认放在歌曲文件夹的 <code>output</code>，也可以在设置里固定到一个目录；换过位置后老文件照样认得，不用重转。</p></div>
       <div class="feat"><span class="ico">⚡</span><h3>多线程 + 断点续跑</h3><p>按 CPU 核数自动开转码线程、大文件先排；中途中断的话，重跑跳过已完成的。</p></div>
       <div class="feat"><span class="ico">🛡️</span><h3>不联网</h3><p>除了检查更新，程序不会主动连接任何服务器。歌单和文件都留在本地。</p></div>
     </div>
@@ -313,15 +314,15 @@
     <p class="sub">推荐走 GitHub，版本最新也最干净；GitHub 打不开时用备用通道。</p>
     <div class="dl">
       <div class="dl-main">
-        <div class="ver"><b id="verNum">v3.1.4</b><span class="badge">最新</span></div>
+        <div class="ver"><b id="verNum">v3.1.5</b><span class="badge">最新</span></div>
         <div class="filesize" id="sizeText">Windows 10 / 11 64 位 · 免安装 · 解压即用 · 安装包 73.2 MB</div>
         <a class="btn btn-primary" id="dlPrimary" href="https://github.com/zksbx/TuneFree/releases/latest" target="_blank" rel="noopener">⬇ 从 GitHub 下载</a>
         <ul class="changelog">
-          <li>自己的 FLAC / OGG / MP3 现在直接进曲库，双击就能播，不用先转换一遍；程序自己的 output 目录不会被当成曲库</li>
-          <li>「OGG」「FLAC」分类右上角多了「转mp3」，可以保留源文件、选码率，已存在的 MP3 默认跳过</li>
-          <li><code>.mgg</code> 解密出的 OGG 挪到 <code>output/ogg</code>，不再和 FLAC 混在一个目录</li>
-          <li>大曲库打开不再卡一下：封面改成分批在后台补，封面目录只扫一次</li>
-          <li>修了「只解密，不转码」的产物重启后不出现在 FLAC / OGG 分类里的问题</li>
+          <li>设置里能把输出目录固定到任意位置，比如 <code>D:\Music\TuneFree</code>，下面仍然是 flac / ogg / mp3 三个子文件夹</li>
+          <li>换过位置也认得以前的文件：新的固定目录和老 <code>output</code> 一起识别，已经转好的不会被重复转</li>
+          <li>固定目录放在歌曲文件夹里面时扫描会自动跳过，转出来的 MP3 不会被当成新歌再列一遍</li>
+          <li>「转mp3」小窗现在显示真实输出位置，不再是写死的 <code>output/mp3</code></li>
+          <li>不能把歌曲文件夹本身选成输出目录，避免转出来的文件被自己扫回来</li>
         </ul>
         <p class="meta" style="text-align:left;margin-top:14px">
           历史版本见 <a href="https://github.com/zksbx/TuneFree/releases" target="_blank" rel="noopener">Releases 页面</a>。
@@ -471,7 +472,8 @@
 
     <details>
       <summary>转出来的文件放在哪？</summary>
-      <p>都在你选的文件夹里：解密出的 FLAC 在 <code>output/flac</code>，OGG 在 <code>output/ogg</code>，MP3 在 <code>output/mp3</code>。重启程序后这些文件会自动回到对应的格式分类里。</p>
+      <p>默认都在你选的文件夹里：解密出的 FLAC 在 <code>output/flac</code>，OGG 在 <code>output/ogg</code>，MP3 在 <code>output/mp3</code>。</p>
+      <p>想统一放到一个地方，去 设置 → 行为 → 输出目录，选「固定目录」（比如 <code>D:\Music\TuneFree</code>），下面照样是这三个子文件夹。换过位置以后，老 <code>output</code> 里的文件也还认得，不会重复转；程序不会自己搬文件，想整理得自己挪。重启程序后这些文件会自动回到对应的格式分类里。</p>
     </details>
 
     <details>

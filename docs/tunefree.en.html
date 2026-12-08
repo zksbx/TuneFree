@@ -241,7 +241,7 @@
     </div>
     <p class="cta-hint">The mirror is on <b>Lanzou</b> — no login, no sign-up. Access code <span class="pwd-pill">0211</span> is copied for you when you click.</p>
     <p class="meta">
-      <span id="verText">Latest v3.1.4</span>
+      <span id="verText">Latest v3.1.5</span>
     </p>
   </div>
 </header>
@@ -301,6 +301,7 @@
       <div class="feat"><span class="ico">📥</span><h3>Drag it in</h3><p>Drop a folder onto the window to scan it. Media keys and shortcuts such as <code>Ctrl+O</code> / <code>Ctrl+F</code> / <code>Ctrl+R</code> come ready.</p></div>
       <div class="feat"><span class="ico">🔔</span><h3>Tray and notifications</h3><p>Closing the window keeps conversions running in the background; a system notification tells you when a batch finishes.</p></div>
       <div class="feat"><span class="ico">🎨</span><h3>Your colours, your sizes</h3><p>Light / dark built in plus three custom schemes; UI and lyric font sizes are set separately.</p></div>
+      <div class="feat"><span class="ico">💾</span><h3>Output folder your call</h3><p>Defaults to <code>output</code> inside the music folder, or pin it to one directory in Settings. Move it and old files are still recognised — no re-conversion.</p></div>
       <div class="feat"><span class="ico">⚡</span><h3>Multi-threaded + resume safe</h3><p>Encoder threads scale with your CPU count and larger files go first; an interrupted run skips what is done.</p></div>
       <div class="feat"><span class="ico">🛡️</span><h3>Nothing phones home</h3><p>Apart from the update check it contacts no server. Your library and files stay on your disk.</p></div>
     </div>
@@ -313,15 +314,15 @@
     <p class="sub">GitHub is recommended — always the newest and the cleanest. Use the mirror when GitHub is unreachable.</p>
     <div class="dl">
       <div class="dl-main">
-        <div class="ver"><b id="verNum">v3.1.4</b><span class="badge">Latest</span></div>
+        <div class="ver"><b id="verNum">v3.1.5</b><span class="badge">Latest</span></div>
         <div class="filesize" id="sizeText">Windows 10 / 11 64-bit · Portable · Unzip and run · 73.2 MB download</div>
         <a class="btn btn-primary" id="dlPrimary" href="https://github.com/zksbx/TuneFree/releases/latest" target="_blank" rel="noopener">⬇ Download from GitHub</a>
         <ul class="changelog">
-          <li>Your own FLAC / OGG / MP3 files now show up in the library and play on double-click, no conversion needed — the app's own output folder is no longer scanned</li>
-          <li>The OGG and FLAC categories gained a 转mp3 (Convert to MP3) button: keep the source, pick a bitrate, and existing MP3s are skipped by default</li>
-          <li>OGG decrypted from <code>.mgg</code> now lands in <code>output/ogg</code> instead of mixing with FLAC</li>
-          <li>Large libraries open without the stall: covers are filled in batches in the background and the cover folder is listed once</li>
-          <li>Fixed "decrypt only" output not reappearing under the FLAC / OGG categories after a restart</li>
+          <li>The output folder can now be pinned anywhere, e.g. <code>D:\Music\TuneFree</code>, still with flac / ogg / mp3 subfolders inside</li>
+          <li>After moving it, earlier files are still recognised: the new fixed folder and the old <code>output</code> are both read, so nothing is re-converted</li>
+          <li>If the fixed folder sits inside your music folder, scanning skips it — converted MP3s never come back as new songs</li>
+          <li>The 转mp3 dialog now shows the real destination instead of the hard-coded <code>output/mp3</code></li>
+          <li>The music folder itself can no longer be chosen as the output folder, so files cannot be scanned back in by accident</li>
         </ul>
         <p class="meta" style="text-align:left;margin-top:14px">
           Older builds live on the <a href="https://github.com/zksbx/TuneFree/releases" target="_blank" rel="noopener">Releases page</a>.
@@ -471,7 +472,8 @@
 
     <details>
       <summary>Where do converted files go?</summary>
-      <p>Inside the folder you picked: decrypted FLAC under <code>output/flac</code>, OGG under <code>output/ogg</code>, MP3 under <code>output/mp3</code>. After a restart they show up under the matching format category automatically.</p>
+      <p>By default inside the folder you picked: decrypted FLAC under <code>output/flac</code>, OGG under <code>output/ogg</code>, MP3 under <code>output/mp3</code>.</p>
+      <p>To keep everything in one place, open Settings → Behaviour → Output folder and choose <b>Fixed folder</b> (for example <code>D:\Music\TuneFree</code>); the same three subfolders are created there. After moving it, files in the old <code>output</code> are still recognised, so nothing is converted twice — the app never moves files itself. After a restart they show up under the matching format category automatically.</p>
     </details>
 
     <details>
