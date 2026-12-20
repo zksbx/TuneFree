@@ -164,15 +164,18 @@
 <body>
     <div class="container">
         <h1>🎵 TuneFree</h1>
-        <div class="subtitle">把 QQ音乐下载的加密歌曲（<code>.mflac</code> / <code>.mgg</code>）变成任何播放器都能放的 MP3 · v3.1.3</div>
+        <div class="subtitle">把 QQ音乐下载的加密歌曲（<code>.mflac</code> / <code>.mgg</code>）变成任何播放器都能放的 MP3 · v3.1.6</div>
 
-        <p><strong>TuneFree</strong> 在 QQ音乐进程里调用它自己的解密函数，把加密文件还原成正常的 FLAC / OGG，再用内置的 FFmpeg 转成 MP3。全程在你自己的电脑上完成，不上传任何文件。</p>
+        <p><strong>TuneFree</strong> 在 QQ音乐进程里调用它自己的解密函数，把加密文件还原成正常的 FLAC / OGG，再用内置的 FFmpeg 转成 MP3。文件夹里本来就有的 FLAC / OGG / MP3 会被直接列出来、双击就能播，程序不会改动它们。全程在你自己的电脑上完成，不上传任何文件。</p>
 
         <pre>.mflac / .mgg  ──解密──▶  .flac / .ogg  ──转码──▶  .mp3</pre>
 
         <h2>✨ 功能特点</h2>
         <ul>
             <li><span class="badge">批量解密</span> 自动递归子文件夹，一次处理整库。</li>
+            <li><span class="badge">本地文件</span> 文件夹里本来就有的 <code>FLAC</code> / <code>OGG</code> / <code>MP3</code> 直接进列表、双击就能播；程序自己的 <code>output</code> 目录不会被当成歌曲扫进来。</li>
+            <li><span class="badge">转mp3</span> 切到 <code>OGG</code> 或 <code>FLAC</code> 分类时，右上角会出现「转mp3」：默认保留源文件，可改码率；进了选择模式就只转勾选的那几首，已有同名 MP3 默认跳过。</li>
+            <li><span class="badge">输出目录</span> 默认放在歌曲文件夹里的 <code>output</code>，也可以在 设置 → 行为 → 输出目录 里固定成一个统一目录；换过位置以后，以前留在老 <code>output</code> 里的文件照样认得出来，不会重复转。</li>
             <li><span class="badge">顺手转码</span> 默认直接出 <code>320k</code> MP3，也可以在转换选项里保留解密出的无损文件；勾上「只解密，不转码」就只还原文件（<code>.mflac</code> → <code>FLAC</code>，<code>.mgg</code> → <code>OGG</code>）。</li>
             <li><span class="badge">标签优先</span> 文件里带 <code>TITLE</code> / <code>ARTIST</code> 标签的，用内嵌标签命名，不再被文件名里的杂质覆盖。</li>
             <li><span class="badge">看得清</span> 列表里每首歌都标着它现在的格式：没解密是 <code>MFLAC</code> / <code>MGG</code>，解密后是 <code>FLAC</code> / <code>OGG</code>，转好了再挂一个 <code>MP3</code>。</li>
@@ -198,7 +201,7 @@
         <h2>🚀 三步就能用</h2>
         <ol>
             <li><strong>打开 QQ音乐并登录</strong>，放在后台就行。</li>
-            <li><strong>双击 <code>TuneFree.exe</code></strong>，点顶栏左侧的文件夹按钮选存放 <code>.mflac</code> / <code>.mgg</code> 的目录（也可以直接把文件夹拖进窗口）。</li>
+            <li><strong>双击 <code>TuneFree.exe</code></strong>，点顶栏左侧的文件夹按钮选存放歌曲的目录（<code>.mflac</code> / <code>.mgg</code> 或普通的 FLAC / OGG / MP3 都行，也可以直接把文件夹拖进窗口）。</li>
             <li><strong>点「开始转换」</strong>，右下角会浮出进度条；跑完去 <code>output\mp3</code> 拿文件。</li>
         </ol>
 
@@ -224,10 +227,13 @@
         </ul>
 
         <h2>📁 输出结构</h2>
-        <pre>你选中的歌曲文件夹
+        <pre>你选中的歌曲文件夹（默认）
 └─ output
    ├─ mp3    转换好的 MP3（默认只出这里）
-   └─ flac   解密出的 FLAC / OGG（勾选「保留」才有）</pre>
+   ├─ ogg    解出来的 OGG（.mgg 的还原产物）
+   └─ flac   解密出的 FLAC</pre>
+        <p>想把这些都收到一个地方，去 <strong>设置 → 行为 → 输出目录</strong>，选「固定目录」再挑一个文件夹（比如 <code>D:\音乐\TuneFree</code>），下面同样会建 <code>mp3</code> / <code>flac</code> / <code>ogg</code> 三个子文件夹。</p>
+        <p>固定目录不能选成歌曲文件夹本身，否则转出来的 MP3 会被当成新歌扫进列表。换过输出位置以后，旧 <code>output</code> 里的文件仍然会被认出来，程序不会自己搬动文件——想合并的话，手动把老的 <code>output</code> 内容拷过去即可。</p>
 
         <h2>🔤 文件名格式</h2>
         <p>程序按「歌名 - 歌手」拆名字。如果你下载的文件是「歌手 - 歌名」或者只有歌名，去设置里把「文件名格式」改成对应那一档，列表里的歌名和歌手会立刻重算。</p>
@@ -264,6 +270,7 @@
             <li><strong>Q：解密报 <code>invalid size</code> 或提示版本不匹配。</strong><br>A：QQ音乐更新后改了内部函数名。把 QQ音乐降级到可用版本，或等 TuneFree 适配新版。</li>
             <li><strong>Q：解密成功但转 MP3 全失败。</strong><br>A：多半是安全软件拦住了 <code>ffmpeg.exe</code> 写文件。完整原因会写在完成弹窗里，把 TuneFree 目录加进信任区再试。</li>
             <li><strong>Q：有少数歌死活转不出来。</strong><br>A：先看音质是不是 Hi-Res / 臻品母带 / 杜比全景声——这几档不支持。是标准 / HQ / SQ 的话，先在 QQ音乐里播放一遍再试。</li>
+            <li><strong>Q：提示「解密结果不是有效音频」或「缺少 ekey」。</strong><br>A：这是 QQ 音乐本地没存这首歌的密钥，解密接口会把这首歌的密文原样交出来——以前会悄悄存成一个打不开的 FLAC。现在 TuneFree 会当场认出来、删掉半成品并停下。处理办法：在 QQ 音乐里把这首歌完整播放一遍，再完全退出 QQ 音乐（任务栏图标也要右键退出），重新打开后重试。重启前即使播放过也还是解不开，必须重启客户端。</li>
             <li><strong>Q：胶囊上 MGG 是 0，但文件夹里明明有。</strong><br>A：MGG / MFLAC 这两个胶囊统计的是磁盘上的文件（不管解没解密）；如果一个都没有，说明它们已经被整理到别处了。</li>
             <li><strong>Q：界面字太小 / 太大。</strong><br>A：设置 → 外观 → 字号，主界面和歌词可以分开调。</li>
             <li><strong>Q：批量转换到一百来首就报错 / 停住了。</strong><br>A：QQ 音乐是 32 位程序，地址空间上限约 4GB，以前每解一首都要在它进程里占一整首的内存，SQ 这种大文件转一百来首就会把空间用光。3.1.3 起改成分块解密（读 4MB 写 4MB），占用和单曲大小无关，转换途中还会检测余量、快满了主动暂停并提示。遇到提示时：完全退出 QQ 音乐 → 重新打开并登录 → 回来点「开始转换」，已经转好的文件会自动跳过。</li>
@@ -311,7 +318,7 @@
 
         <footer>
             <p>感谢使用 <span style="font-weight:600; background:linear-gradient(135deg,#4c8bf5,#2f6ee0); -webkit-background-clip:text; -webkit-text-fill-color:transparent;">TuneFree</span>，祝你听歌愉快！ 🎧</p>
-            <p style="margin-top: 8px;">© 2026 曾 · 使用说明 v3.1.3</p>
+            <p style="margin-top: 8px;">© 2026 曾 · 使用说明 v3.1.6</p>
         </footer>
     </div>
 </body>

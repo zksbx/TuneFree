@@ -84,7 +84,7 @@ try:  # 版本号统一放在 version.py，老版本打包里没有这个文件�
         SITE_URL, SITE_PRIMARY, SITE_PAGE,
     )
 except Exception:  # pragma: no cover
-    VERSION = "3.1.5"
+    VERSION = "3.1.6"
     DOWNLOAD_URL = ""
     SITE_URL = "https://zksbx.github.io/TuneFree/"
     SITE_PRIMARY = SITE_URL
@@ -7143,8 +7143,9 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
                 if payload.get("message"):
                     track.message = payload["message"]
                 if state == "done":
-                    mp3 = os.path.join(self.input_dir, "output", "mp3",
-                                       Path(track.path).stem + ".mp3")
+                    mp3 = os.path.join(self.output_root() or
+                                       os.path.join(self.input_dir or "", "output"),
+                                       "mp3", Path(track.path).stem + ".mp3")
                     if not os.path.exists(mp3):
                         # 只解密模式：输出就是解出来的 FLAC / OGG
                         plain = self.lossless_path(track)
@@ -7276,7 +7277,9 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
             tips = QLabel("常见原因，按顺序排查：\n"
                           "1. 音质不支持 —— 只支持标准 / HQ / SQ，臻品音质、臻品母带、杜比全景声解不开\n"
                           "2. 没注入进去 —— 完全退出 QQ 音乐，重新打开并登录后再试\n"
-                          "3. 被杀软拦了 —— 把程序所在文件夹加进信任区，压缩包先解压再用")
+                          "3. 被杀软拦了 —— 把程序所在文件夹加进信任区，压缩包先解压再用\n"
+                          "4. 缺密钥（ekey） —— 提示「解密结果不是有效音频」时，"
+                          "先把那首歌在 QQ 音乐里播放一遍，再完全退出并重新打开 QQ 音乐重试")
             tips.setWordWrap(True)
             tips.setObjectName("drawerHint")
             lay.addWidget(tips)

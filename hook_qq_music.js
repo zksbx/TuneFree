@@ -9,6 +9,8 @@
  *    32 位 QQ音乐转一百来首 SQ 就会耗尽 4GB），改成 VirtualAlloc / VirtualFree；
  * 3. 解密改成「读 4MB → 写 4MB」流式，峰值占用跟单曲大小无关；
  * 4. 另开 probealloc()，让 Python 侧在批量转换中途探测地址空间余量。
+ * 5. 解密首块先验音频头：QQ音乐本地缺 ekey 时 Read() 会把密文原样吐出来，
+ *    不验头就会把整首密文当成 FLAC / OGG 存下来。
  */
 const TARGET_DLL = "QQMusicCommon.dll";
 
@@ -25,6 +27,52 @@ var BOUND = null;
 var OBJECT_SIZE = 0x28;          // EncAndDesMediaFile 的实例大小，按当前版本实测
 var MAX_FILE_SIZE = 512 * 1024 * 1024;
 var READ_CHUNK = 4 * 1024 * 1024;  // 单次 Read / 单块缓冲的上限
+
+/* ---------- 首块音频头校验 ----------
+ * QQ音乐本地没有这首歌的 ekey 时，EncAndDesMediaFile::Open() 依然返回 true、
+ * GetSize() 也正常，但 Read() 不会报错，而是把未解密的密文原样返回。
+ * 这里在读到第一块时先看开头几个字节，认不出来就立刻中断：
+ * 别把整个文件写完，也别让上面误以为「解密成功」。
+ */
+var FLAC_MAGIC = [0x66, 0x4c, 0x61, 0x43];   // fLaC
+var OGG_MAGIC = [0x4f, 0x67, 0x67, 0x53];    // OggS
+var ID3_MAGIC = [0x49, 0x44, 0x33];          // ID3（MP3 带标签）
+
+/* 这个前缀 main.py 会认出来，用来跳过「整块 / 兜底」两次无意义的回退 */
+var NO_EKEY_MSG =
+  "KEY_MISSING|解密结果不是有效音频：QQ音乐本地可能缺少这首歌的密钥（ekey）。" +
+  "请先在 QQ音乐里把这首歌播放一遍，再完全退出并重新打开 QQ音乐，然后重试。";
+
+/** 从缓冲里取前 n 个字节。 */
+function headBytes(buf, n) {
+  var out = [];
+  for (var i = 0; i < n; i++) {
+    out.push(buf.add(i).readU8());
+  }
+  return out;
+}
+
+function startsWith(bytes, magic) {
+  for (var i = 0; i < magic.length; i++) {
+    if (bytes[i] !== magic[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** 开头像不像正常音频：fLaC / OggS / ID3 / MP3 帧同步，任意一个都算。 */
+function looksLikeAudio(buf, got) {
+  if (got < 4) {
+    return false;
+  }
+  var b = headBytes(buf, 4);
+  if (startsWith(b, FLAC_MAGIC) || startsWith(b, OGG_MAGIC) || startsWith(b, ID3_MAGIC)) {
+    return true;
+  }
+  // MP3 帧同步：11 位全 1
+  return b[0] === 0xff && (b[1] & 0xe0) === 0xe0;
+}
 
 /** 把 5 个符号全部找出来并绑定成 NativeFunction，只在第一次调用时做。 */
 function bindSymbols() {
@@ -233,6 +281,9 @@ function decryptStream(srcFileName, dstFileName) {
       if (!got) {
         throw new Error("解密读取在第 " + offset + " 字节处中断：" + srcFileName);
       }
+      if (offset === 0 && !looksLikeAudio(buf, got)) {
+        throw new Error(NO_EKEY_MSG);
+      }
       if (!k.write(handle, buf, got, done, ptr(0))) {
         throw new Error("写文件中途失败：" + dstFileName);
       }
@@ -274,6 +325,9 @@ function decryptToBuffer(srcFileName) {
       var got = fns.read(obj, buf.add(offset), want, offset);
       if (!got) {
         break;
+      }
+      if (offset === 0 && !looksLikeAudio(buf, got)) {
+        throw new Error(NO_EKEY_MSG);
       }
       offset += got;
     }

@@ -38,7 +38,7 @@ from converter import force_remove
 try:  # 版本号统一放在 version.py，打包时如果没带上就退回内置值
     from version import VERSION
 except Exception:
-    VERSION = "3.1.4"
+    VERSION = "3.1.6"
 
 # 打包成窗口程序后，父进程自己没有控制台；这时每启动一次 ffmpeg（控制台程序），
 # Windows 都会给它新建一个控制台窗口 —— 就是用户看到的一闪而过的黑框。
@@ -149,9 +149,46 @@ _MEM_LOW_HINT = "内存用满了"
 _MEM_PROBE_EVERY = 10
 _MEM_PROBE_SIZE = 192 * 1024 * 1024
 
+# hook 在首块头不对时抛的错误前缀：QQ音乐本地缺 ekey，Read() 会把密文原样吐回
+_KEY_MISSING_HINT = "KEY_MISSING"
+
+# 正常音频的开头：FLAC / OGG / 带 ID3 标签的 MP3
+_AUDIO_MAGIC = (b"fLaC", b"OggS")
+
+_NO_EKEY_TEXT = (
+    "解密结果不是有效音频：QQ音乐本地可能缺少这首歌的密钥（ekey）。"
+    "请先在 QQ音乐里播放一遍，再完全退出并重新打开 QQ音乐，然后重试。"
+)
+
+
+class BadDecrypt(RuntimeError):
+    """解密产物不是音频：多半是 QQ音乐本地缺这首歌的 ekey，把密文原样吐回来了。"""
+
 
 def _is_mem_low(exc):
     return _MEM_LOW_HINT in str(exc)
+
+
+def _is_key_missing(exc):
+    return _KEY_MISSING_HINT in str(exc)
+
+
+def _read_head(path, size=4096):
+    """读文件开头一小段；读不到就返回空字节串。"""
+    try:
+        with open(path, "rb") as fp:
+            return fp.read(size)
+    except OSError:
+        return b""
+
+
+def _looks_like_audio(head):
+    """开头像不像音频：fLaC / OggS / ID3 / MP3 帧同步，任意一个都算。"""
+    if not head or len(head) < 4:
+        return False
+    if head[:4] in _AUDIO_MAGIC or head[:3] == b"ID3":
+        return True
+    return head[0] == 0xFF and (head[1] & 0xE0) == 0xE0
 
 
 class Runner:
@@ -261,6 +298,11 @@ class Runner:
         2. 整块解密 —— 万一某个 QQ音乐 版本的 Read 不支持随机偏移，退回整首一次读；
         3. decrypt_file —— 结果先回传 Frida 再落盘，只在进程内写盘失败时用。
 
+        每一条路径解完都先确认产物开头真的是音频：QQ音乐本地缺 ekey 时 Open()
+        照样成功、Read() 也不报错，但会把密文原样吐回来 —— 不验的话「只解密」
+        模式会把整首密文存成 .flac 还显示成功。hook 抛 KEY_MISSING 时说明已经
+        确认缺密钥，不再往下面的路径重试（结果只会一样，还白读两遍文件）。
+
         每 10 首探一次 QQ音乐 的地址空间。快满了就抛 MemoryLow 把整轮停下来：
         32 位进程转一百来首 SQ 会把 4GB 用完，提前停比转一半突然报「文件打不开」体面。
         """
@@ -273,21 +315,35 @@ class Runner:
         try:
             wrote = session.decrypt(track.path, dst)
             if wrote and os.path.isfile(dst) and os.path.getsize(dst) > 0:
+                self._verify_audio(track, dst)
                 return
+        except BadDecrypt:
+            force_remove(dst)
+            raise
         except Exception as e:
             if _is_mem_low(e):
                 raise MemoryLow(str(e)) from None
+            if _is_key_missing(e):
+                force_remove(dst)
+                raise BadDecrypt(_NO_EKEY_TEXT) from None
             logging.debug("流式解密失败，改用整块：%s", e)
         force_remove(dst)
 
         try:
             wrote = session.decrypt_whole(track.path, dst)
             if wrote and os.path.isfile(dst) and os.path.getsize(dst) > 0:
+                self._verify_audio(track, dst)
                 logging.info("流式解密没解出来，这次用整块模式：%s", track.name)
                 return
+        except BadDecrypt:
+            force_remove(dst)
+            raise
         except Exception as e:
             if _is_mem_low(e):
                 raise MemoryLow(str(e)) from None
+            if _is_key_missing(e):
+                force_remove(dst)
+                raise BadDecrypt(_NO_EKEY_TEXT) from None
             logging.debug("整块解密也失败，改用兜底路径：%s", e)
         force_remove(dst)
 
@@ -296,19 +352,49 @@ class Runner:
         tmp = os.path.join(folder, ".tf_%s%s" % (token, track.plain_ext))
         try:
             session.decrypt_file(track.path, tmp)
+            self._verify_audio(track, tmp)
             os.replace(tmp, dst)
             return
         except Exception as e:
             force_remove(tmp)
             if _is_mem_low(e):
                 raise MemoryLow(str(e)) from None
+            if isinstance(e, BadDecrypt) or _is_key_missing(e):
+                raise BadDecrypt(_NO_EKEY_TEXT) from None
             # 目录本身带非英文字符时退到 %TEMP% 再来一次
             tmp = os.path.join(tempfile.gettempdir(), "tf_%s%s" % (token, track.plain_ext))
             try:
                 session.decrypt_file(track.path, tmp)
+                self._verify_audio(track, tmp)
                 shutil.move(tmp, dst)
             finally:
                 force_remove(tmp)
+
+    def _verify_audio(self, track, path):
+        """确认解密产物真的是音频：不是就删掉，并按缺 ekey 报出来。"""
+        head = _read_head(path)
+        if not head:
+            raise BadDecrypt("解密出来的文件是空的，可能还没下载完整：" + os.path.basename(path))
+        # 先做最可靠的判断：和源文件头逐字节比。完全一致就是密文被原样吐回来了。
+        # （单看魔数不够 —— 密文头有约 1/2048 的概率撞上 MP3 帧同步，实测 322 首里就有 1 首）
+        src_head = _read_head(getattr(track, "path", "") or "", len(head))
+        if src_head and head == src_head[:len(head)]:
+            raise BadDecrypt(_NO_EKEY_TEXT)
+        if _looks_like_audio(head):
+            return
+        raise BadDecrypt(
+            "解密结果开头不是音频数据，可能是 QQ音乐版本不匹配或文件损坏："
+            + os.path.basename(getattr(track, "path", "") or path))
+
+    def _reuse_ok(self, track, path):
+        """复用一个之前解出来的文件前，先确认它真是音频（旧版本可能存过密文）。"""
+        head = _read_head(path)
+        if not head:
+            return False
+        src_head = _read_head(getattr(track, "path", "") or "", len(head))
+        if src_head and head == src_head[:len(head)]:
+            return False
+        return _looks_like_audio(head)
 
     def _check_memory(self, session):
         """每 10 首问一次 QQ音乐：还能不能申请 192MB。"""
@@ -425,11 +511,16 @@ class Runner:
 
                     if self.no_mp3:
                         # 只解密：直接解到目标位置（FLAC 或 Ogg），不转码也不算跳过
-                        if os.path.exists(flac_path) and not self.force:
+                        if os.path.exists(flac_path) and not self.force and self._reuse_ok(track, flac_path):
                             result["skip"] += 1
                             track.status = "skipped"
                             track.message = "已存在，跳过"
                         else:
+                            if os.path.exists(flac_path) and not self.force:
+                                # 之前存下来的不是音频（旧版本缺 ekey 时会把密文存成 .flac），删掉重解
+                                self._log("warn", "%s 之前存下来的不是音频，重新解密"
+                                          % os.path.basename(flac_path))
+                                force_remove(flac_path)
                             self._decrypt_one(track, flac_path)
                             result["ok"] += 1
                             track.status = "done"
@@ -443,8 +534,14 @@ class Runner:
                     # 正常路径：解密到中间文件，再交给转码线程池
                     need_decrypt = True
                     if os.path.exists(flac_path) and not self.force:
-                        need_decrypt = False
-                        self._log("info", "%s 之前已解密过，直接复用" % os.path.basename(flac_path))
+                        if self._reuse_ok(track, flac_path):
+                            need_decrypt = False
+                            self._log("info", "%s 之前已解密过，直接复用" % os.path.basename(flac_path))
+                        else:
+                            # 旧版本缺 ekey 时会把密文存成 .flac，这种「已有文件」不能复用
+                            self._log("warn", "%s 之前存下来的不是音频，重新解密"
+                                      % os.path.basename(flac_path))
+                            force_remove(flac_path)
                     if need_decrypt:
                         self._decrypt_one(track, flac_path)
 
@@ -501,8 +598,10 @@ class Runner:
             self._log("info", "处理完成：成功 %d 个，失败 %d 个，跳过 %d 个，用时 %.1f 秒"
                       % (result["ok"], result["fail"], result["skip"], result["elapsed"]))
             if result["fail"]:
-                self._log("info", "失败的大多是音质不支持：TuneFree 只能处理标准/HQ/SQ，"
-                                  "臻品音质、臻品母带、杜比全景声都解不开")
+                self._log("info", "失败的大多是音质不支持或缺密钥：TuneFree 只能处理标准/HQ/SQ，"
+                                  "臻品音质、臻品母带、杜比全景声都解不开；"
+                                  "提示「解密结果不是有效音频」的歌，先在 QQ音乐里播放一遍，"
+                                  "再完全退出并重新打开 QQ音乐后重试")
         self._emit("summary", result)
         return result
 
@@ -535,8 +634,12 @@ class Runner:
 
 def _human_error(exc):
     """把底层异常翻译成人能看懂的一句话。"""
+    if isinstance(exc, BadDecrypt):
+        return str(exc) or _NO_EKEY_TEXT
     text = str(exc).strip()
     low = text.lower()
+    if _is_key_missing(exc) or "ekey" in low or "密钥" in text:
+        return _NO_EKEY_TEXT
     if "transport" in low or "connection is closed" in low:
         return "和 QQ音乐 的连接断了，请重新打开 QQ音乐再试"
     if "processnotfound" in low or "not found" in low:

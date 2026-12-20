@@ -241,7 +241,7 @@
     </div>
     <p class="cta-hint">备用通道是<b>蓝奏云</b>：不用登录、不用注册。提取码 <span class="pwd-pill">0211</span>，点按钮会自动复制。</p>
     <p class="meta">
-      <span id="verText">最新版本 v3.1.5</span>
+      <span id="verText">最新版本 v3.1.6</span>
     </p>
   </div>
 </header>
@@ -314,15 +314,15 @@
     <p class="sub">推荐走 GitHub，版本最新也最干净；GitHub 打不开时用备用通道。</p>
     <div class="dl">
       <div class="dl-main">
-        <div class="ver"><b id="verNum">v3.1.5</b><span class="badge">最新</span></div>
+        <div class="ver"><b id="verNum">v3.1.6</b><span class="badge">最新</span></div>
         <div class="filesize" id="sizeText">Windows 10 / 11 64 位 · 免安装 · 解压即用 · 安装包 73.2 MB</div>
         <a class="btn btn-primary" id="dlPrimary" href="https://github.com/zksbx/TuneFree/releases/latest" target="_blank" rel="noopener">⬇ 从 GitHub 下载</a>
         <ul class="changelog">
-          <li>设置里能把输出目录固定到任意位置，比如 <code>D:\Music\TuneFree</code>，下面仍然是 flac / ogg / mp3 三个子文件夹</li>
-          <li>换过位置也认得以前的文件：新的固定目录和老 <code>output</code> 一起识别，已经转好的不会被重复转</li>
-          <li>固定目录放在歌曲文件夹里面时扫描会自动跳过，转出来的 MP3 不会被当成新歌再列一遍</li>
-          <li>「转mp3」小窗现在显示真实输出位置，不再是写死的 <code>output/mp3</code></li>
-          <li>不能把歌曲文件夹本身选成输出目录，避免转出来的文件被自己扫回来</li>
+          <li>缺密钥的歌不再被存成打不开的「假 FLAC」：QQ音乐本地没存这首歌的 ekey 时，解密接口会把密文原样吐回来，以前会当成成功，现在当场识别、中止并删掉半成品</li>
+          <li>判断不只看文件头，还比对「解出来的前 4KB 与源文件前 4KB 是否逐字节相同」，恰好长得像音频的密文也跑不掉</li>
+          <li>提示里写清了修法：把这首歌在 QQ音乐里完整播放一遍，完全退出客户端再重新打开，然后重试</li>
+          <li>以前版本留下的假 FLAC，重跑那一批时会自动识别并重新解密，不用手动清理</li>
+          <li>完成弹窗的「常见原因」补上了缺密钥这一条</li>
         </ul>
         <p class="meta" style="text-align:left;margin-top:14px">
           历史版本见 <a href="https://github.com/zksbx/TuneFree/releases" target="_blank" rel="noopener">Releases 页面</a>。

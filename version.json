@@ -1,5 +1,5 @@
 {
-  "version": "3.1.5",
+  "version": "3.1.6",
   "url": "https://github.com/zksbx/TuneFree/releases/latest",
-  "notes": "输出目录可以固定到任意位置，换位置后以前的产物仍然认得出来"
+  "notes": "缺少 ekey 的歌不再被存成假 FLAC，会当场识别并提示怎么修"
 }

@@ -241,7 +241,7 @@
     </div>
     <p class="cta-hint">The mirror is on <b>Lanzou</b> — no login, no sign-up. Access code <span class="pwd-pill">0211</span> is copied for you when you click.</p>
     <p class="meta">
-      <span id="verText">Latest v3.1.5</span>
+      <span id="verText">Latest v3.1.6</span>
     </p>
   </div>
 </header>
@@ -314,15 +314,15 @@
     <p class="sub">GitHub is recommended — always the newest and the cleanest. Use the mirror when GitHub is unreachable.</p>
     <div class="dl">
       <div class="dl-main">
-        <div class="ver"><b id="verNum">v3.1.5</b><span class="badge">Latest</span></div>
+        <div class="ver"><b id="verNum">v3.1.6</b><span class="badge">Latest</span></div>
         <div class="filesize" id="sizeText">Windows 10 / 11 64-bit · Portable · Unzip and run · 73.2 MB download</div>
         <a class="btn btn-primary" id="dlPrimary" href="https://github.com/zksbx/TuneFree/releases/latest" target="_blank" rel="noopener">⬇ Download from GitHub</a>
         <ul class="changelog">
-          <li>The output folder can now be pinned anywhere, e.g. <code>D:\Music\TuneFree</code>, still with flac / ogg / mp3 subfolders inside</li>
-          <li>After moving it, earlier files are still recognised: the new fixed folder and the old <code>output</code> are both read, so nothing is re-converted</li>
-          <li>If the fixed folder sits inside your music folder, scanning skips it — converted MP3s never come back as new songs</li>
-          <li>The 转mp3 dialog now shows the real destination instead of the hard-coded <code>output/mp3</code></li>
-          <li>The music folder itself can no longer be chosen as the output folder, so files cannot be scanned back in by accident</li>
+          <li>Songs with no ekey are no longer saved as unplayable "fake FLAC" files: when QQ Music has no key for a song, the decrypt API hands the ciphertext back as-is — that used to look like success, now it is caught at once and the half-written output is deleted</li>
+          <li>The check goes beyond the header: the first 4 KB of the output is compared byte-for-byte with the source's, so ciphertext that happens to start like an audio file is still caught</li>
+          <li>The message explains the fix: play the song through in QQ Music, fully quit the app and reopen it, then retry</li>
+          <li>Fake FLAC files left by older versions are recognised and decrypted again automatically when you rerun that batch</li>
+          <li>The completion dialog's "common causes" list gained an ekey entry</li>
         </ul>
         <p class="meta" style="text-align:left;margin-top:14px">
           Older builds live on the <a href="https://github.com/zksbx/TuneFree/releases" target="_blank" rel="noopener">Releases page</a>.
