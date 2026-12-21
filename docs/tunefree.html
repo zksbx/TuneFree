@@ -188,6 +188,16 @@
     .support-tip{text-align:center;max-width:none}
   }
 
+  /* 作者的话 */
+  .author-body{max-width:720px;margin:0 auto;font-size:.95rem;color:var(--text-2);line-height:1.95}
+  .author-body p{margin:0 0 15px}
+  .author-body h3{font-size:1.02rem;color:var(--text);margin:26px 0 10px}
+  .author-body strong{color:var(--text)}
+  .author-fig{margin:20px 0 24px}
+  .author-fig img{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+  .author-fig figcaption{font-size:.8rem;color:var(--text-2);margin-top:8px;text-align:center}
+  .author-sign{margin-top:28px;padding-top:16px;border-top:1px dashed var(--line);text-align:right;font-size:.9rem}
+
   /* 页脚 */
   footer{border-top:1px solid var(--line);padding:34px 0 46px;color:var(--text-2);font-size:.86rem}
   footer .cols{display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap}
@@ -219,6 +229,7 @@
       <a href="#download">下载</a>
       <a href="#help">使用帮助</a>
       <a href="#faq">常见问题</a>
+      <a href="#author">作者的话</a>
       <a href="#support">赞赏</a>
       <a href="https://github.com/zksbx/TuneFree" target="_blank" rel="noopener">GitHub</a>
     </div>
@@ -236,12 +247,12 @@
       全程在你的电脑上完成，不上传、不联网。
     </p>
     <div class="cta">
-      <a class="btn btn-primary" id="mainDownload" href="https://github.com/zksbx/TuneFree/releases/latest" target="_blank" rel="noopener">⬇ 下载 Windows 版</a>
-      <a class="btn btn-ghost" id="mainLanzou" data-lanzou href="#download" title="蓝奏云备用下载，免登录">☁ 备用下载云盘</a>
+      <a class="btn btn-primary" id="mainLanzou" data-lanzou href="#download" title="蓝奏云直连，免登录">☁ 从蓝奏云下载</a>
+      <a class="btn btn-ghost" id="mainDownload" href="https://github.com/zksbx/TuneFree/releases/latest" target="_blank" rel="noopener">GitHub 下载</a>
     </div>
-    <p class="cta-hint">备用通道是<b>蓝奏云</b>：不用登录、不用注册。提取码 <span class="pwd-pill">0211</span>，点按钮会自动复制。</p>
+    <p class="cta-hint">推荐通道是<b>蓝奏云</b>：国内直连、不用登录、不用注册。提取码 <span class="pwd-pill">0211</span>，点按钮会自动复制。</p>
     <p class="meta">
-      <span id="verText">最新版本 v3.1.6</span>
+      <span id="verText">最新版本 v3.2.0</span>
     </p>
   </div>
 </header>
@@ -311,22 +322,22 @@
 <section id="download">
   <div class="wrap">
     <h2>下载</h2>
-    <p class="sub">推荐走 GitHub，版本最新也最干净；GitHub 打不开时用备用通道。</p>
+    <p class="sub">推荐走蓝奏云：国内直连、不用登录；GitHub 作为备用，版本一致。</p>
     <div class="dl">
       <div class="dl-main">
-        <div class="ver"><b id="verNum">v3.1.6</b><span class="badge">最新</span></div>
+        <div class="ver"><b id="verNum">v3.2.0</b><span class="badge">最新</span></div>
         <div class="filesize" id="sizeText">Windows 10 / 11 64 位 · 免安装 · 解压即用 · 安装包 73.2 MB</div>
-        <a class="btn btn-primary" id="dlPrimary" href="https://github.com/zksbx/TuneFree/releases/latest" target="_blank" rel="noopener">⬇ 从 GitHub 下载</a>
+        <a class="btn btn-primary" id="dlPrimary" data-lanzou href="#download">☁ 从蓝奏云下载</a>
+        <a class="btn btn-ghost" href="https://github.com/zksbx/TuneFree/releases/latest" target="_blank" rel="noopener">GitHub 下载</a>
         <ul class="changelog">
-          <li>缺密钥的歌不再被存成打不开的「假 FLAC」：QQ音乐本地没存这首歌的 ekey 时，解密接口会把密文原样吐回来，以前会当成成功，现在当场识别、中止并删掉半成品</li>
-          <li>判断不只看文件头，还比对「解出来的前 4KB 与源文件前 4KB 是否逐字节相同」，恰好长得像音频的密文也跑不掉</li>
-          <li>提示里写清了修法：把这首歌在 QQ音乐里完整播放一遍，完全退出客户端再重新打开，然后重试</li>
-          <li>以前版本留下的假 FLAC，重跑那一批时会自动识别并重新解密，不用手动清理</li>
-          <li>完成弹窗的「常见原因」补上了缺密钥这一条</li>
+          <li>沉浸播放页的歌词可以「逐字扫过」：当前这一行按播放进度从左到右扫成强调色，设置里也能选回原来的逐行高亮</li>
+          <li>自定义配色多了「歌词 · 已唱」「歌词 · 未唱」两种颜色，自己配的方案里可以单独调；内置方案保持原样</li>
+          <li>更新弹窗改成展示完整的更新内容：标题、列表、粗体、代码、链接都按原样排版，内容长的时候在弹窗里滚动</li>
+          <li>下载优先蓝奏云：官网和更新弹窗都换成蓝奏云入口，GitHub 作为备用；自动更新失败时会提示改用蓝奏云手动装</li>
+          <li>更新弹窗去掉了加速器那行提示，改成说明两种下载方式</li>
         </ul>
         <p class="meta" style="text-align:left;margin-top:14px">
-          历史版本见 <a href="https://github.com/zksbx/TuneFree/releases" target="_blank" rel="noopener">Releases 页面</a>。
-          更新时会自动提示，不需要手动来这查。下载走 GitHub，慢的话先用 <a href="https://steampp.net/" target="_blank" rel="noopener">加速器</a> 再更新。
+          历史版本见下方「历史版本」列表（蓝奏云文件夹里按版本名取）。更新时会自动提示，不需要手动来这查。
         </p>
       </div>
       <div class="dl-side">
@@ -343,11 +354,30 @@
           <a href="https://github.com/zksbx/TuneFree/releases" target="_blank" rel="noopener">查看 →</a>
         </div>
         <div class="mirror">
+          <div><b>历史版本</b><small>3.2.0 起各版本安装包都在蓝奏云文件夹里</small></div>
+          <a data-lanzou href="#download">打开 →</a>
+        </div>
+        <div class="mirror">
           <div><b>macOS 版</b><small>由 Dora-z 独立开发维护，非本仓库代码</small></div>
           <a href="https://github.com/Dora-z/TuneFree_Mac" target="_blank" rel="noopener">前往 →</a>
         </div>
       </div>
     </div>
+
+    <details style="margin:26px 0 0">
+      <summary style="cursor:pointer;font-weight:600;margin-bottom:10px">历史版本</summary>
+      <ul class="changelog">
+        <li><b>v3.1.7</b> · 2026-12-20 · 缺 ekey 的歌不再被存成打不开的「假 FLAC」，提示里写了修法</li>
+        <li><b>v3.1.6</b> · 2026-12-19 · 修复解密与转码的一批稳定性问题</li>
+        <li><b>v3.1.5</b> · 2026-12-13 · 可自定义输出目录（默认放在歌曲目录的 output 文件夹，老版本行为不变）</li>
+        <li><b>v3.1.4</b> · 2026-12-11 · 普通 mp3 / flac / ogg 也能播放、OGG 与 FLAC 单独转 MP3、大目录打开更快</li>
+        <li><b>v3.1.3</b> · 2026-12-09 · 分块流式解密、沉浸页歌词、播放顺序与封面优化</li>
+      </ul>
+      <p class="meta" style="text-align:left;margin-top:10px">
+        安装包都在蓝奏云文件夹里，按版本名取；每个版本改了什么见
+        <a href="https://github.com/zksbx/TuneFree/releases" target="_blank" rel="noopener">GitHub Releases</a>。
+      </p>
+    </details>
 
     <div class="notice">
       <b>⚠️ 下载前先看一眼，能省掉大部分问题：</b>
@@ -516,6 +546,86 @@
       图标与命名来自「豆包」· 文档框架由 DeepSeek 协助整理 ·
       macOS 版由 <a href="https://github.com/Dora-z/TuneFree_Mac" target="_blank" rel="noopener">Dora-z</a> 独立实现与维护 ·
       以及解锁音乐社区（Unlock Music）多年积累的格式解析经验。
+    </div>
+  </div>
+</section>
+
+<section id="author">
+  <div class="wrap">
+    <h2>作者的话</h2>
+    <p class="sub">TuneFree 是怎么从一台车载 U 盘走到今天的。</p>
+    <div class="card" style="padding:28px 30px">
+      <div class="author-body">
+        <p>大家好，我是 zksbx，TuneFree 项目的负责人。</p>
+        <p>今年三月份、大二开学前夕，父亲抱怨从某夕夕上买的流行歌车载 U 盘：歌太多太杂，音质也不好，总是听不到自己喜欢的歌。而对我父亲来说，花钱充会员听歌，是绝对不可能的事情。</p>
+        <p>所以我就在想：为什么不能自己选喜欢的歌来做车载 U 盘？于是我开始查各种资料、找各种前辈留下来的资源，像是 unlock-music 等等。所有公开能找的，在线网站也好、开源项目也好，都没有一款能完美解决这个痛点，或多或少都有些许不完美。后面开始向 DeepSeek 求助。</p>
+        <figure class="author-fig">
+          <img src="img/author/01-deepseek.png" alt="向 DeepSeek 求助" loading="lazy">
+          <figcaption>图 1：向 DeepSeek 求助</figcaption>
+        </figure>
+        <p>当时推荐的工具基本都停止维护了，但也不是完全没收获，找到了 <a href="https://github.com/ericjuice/music-decryptor" target="_blank" rel="noopener">ericjuice/music-decryptor</a> 这个项目，试验后发现是可行的，就是使用门槛对新手小白来说有点高了。</p>
+        <figure class="author-fig">
+          <img src="img/author/02-music-decryptor.png" alt="music-decryptor 项目页" loading="lazy">
+          <figcaption>图 2：music-decryptor 项目</figcaption>
+        </figure>
+        <p>后面就开始压力 DeepSeek，想写个程序自己用。</p>
+        <figure class="author-fig">
+          <img src="img/author/03-chat.png" alt="和 DeepSeek 的对话记录" loading="lazy">
+          <figcaption>图 3：让 DeepSeek 帮忙写程序</figcaption>
+        </figure>
+
+        <h3>第一版</h3>
+        <p>这条路走得很艰难。不怕大家笑话，我当时只是一名普普通通的计算机专业的大二学生，甚至是专科。那时候没钱，用的只是网页版的 ds，所有代码都是我复制粘贴的（哈哈哈哈哈哈哈哈哈）。后面也是不断压力 ds，终于出来了第一版 TuneFree（我甚至记得项目的名字是 DeepSeek 取的、图标是豆包生成的……）。</p>
+        <p>第一版的 TuneFree 没有图形化界面，只是个 py 脚本，还得用户用 cmd 命令行运行。当时自己跑得很顺，老高兴了，想到可能有人用得上，就顺手提交到 GitHub 了，也没想过什么后文。直到过了大概十天吧，我的 QQ 邮箱收到一封来自「陌离」的信：</p>
+        <figure class="author-fig">
+          <img src="img/author/04-mail.png" alt="陌离的来信" loading="lazy">
+          <figcaption>图 4：陌离的来信</figcaption>
+        </figure>
+
+        <h3>第一版 GUI</h3>
+        <p>这是当时这个 GUI 的样子，对当时的我来说（我记得当时应该在学 Java 的面向对象之类的），无疑是降维打击了，根本受不起这声「佬」和「您」。</p>
+        <figure class="author-fig">
+          <img src="img/author/05-gui.png" alt="陌离做的第一版 GUI" loading="lazy">
+          <figcaption>图 5：陌离做的第一版 GUI</figcaption>
+        </figure>
+        <p>经此一事大受启发，在课余时间就和 ds 探讨，一直在陌离提供的 GUI 基础上修修补补，根据群友反馈的问题断断续续地优化、再优化。就这样沉寂了好几个月没有管这个，其实也是大二课太多了。</p>
+        <p>再后来就是 dsh 横空出世，也有钱了，就想着再让 ds 优化优化。刚开始还是在初版的基础上做美化设计，功能比较朴素，只加了官网这些东西。</p>
+        <figure class="author-fig">
+          <img src="img/author/06-early.png" alt="早期美化版界面" loading="lazy">
+          <figcaption>图 6：早期美化版界面</figcaption>
+        </figure>
+
+        <h3>推翻重做</h3>
+        <p>后面越改我越难受，大概是强迫症犯了，开始压力 ds 推翻重做。这一路走来我倒是轻松了，只需要洋洋洒洒丢一大堆需求过去，苦了 dsh 吭呲吭呲跑好几个小时干活。但是我也实实在在花了米。上下文多了怕 ds 变傻，到一定 token 就换个对话交接工作。</p>
+        <p>中间也尝试过自己做 Mac 版，但穷学生没有 Mac，想着整台虚拟机，结果给我卡飞了。还好有 Dora-z 这位大佬出手相助，帮我搞定了 Mac 版，有需要的可以点链接了解：<a href="https://github.com/Dora-z/TuneFree_Mac" target="_blank" rel="noopener">Dora-z/TuneFree_Mac</a>。</p>
+        <p>后面在我不断的压力下，3.x.x 版本也终于端到大家面前了。这期间我花的心思和钱也不少，但和 ds 相比就不值一提了。总之呢，千言万语，感谢 DeepSeek，感谢所有对这个项目做出贡献的前辈、团队、个人。</p>
+
+        <h3>关于内置播放器</h3>
+        <p>关于播放功能，其实是我自己调试时，解密转码之后，总得去文件夹里找到对应文件双击播放，才知道是否转换成功。次数多了就烦了，索性加了个内置播放器——本意是方便转完直接播放来验证成功与否，所以没有做得很好看。</p>
+        <p>和一些专做播放器的其它项目肯定比不了。很多优秀的播放器在前段时间也火过，有兴趣的可以去了解了解，真的很牛哇。</p>
+
+        <h3>关于 TuneFree 的未来</h3>
+        <p>关于 TuneFree 的未来，因为一些众所周知的原因，TuneFree 也可能随时关停。但在那之前，大家有问题、有需求，都可以通过各种渠道联系到我。我会不定期查看 GitHub 的 Issues 页，比较着急的朋友可以通过 QQ 群或者邮箱联系我——这些官网都有。</p>
+        <p>只要我觉得可行、DeepSeek 觉得可以做，就会尽力满足。有想法的朋友也可以拿我们的源码结合一些其它优秀的开源项目做一些融合，做成一款独属于你的工具，这还挺有成就感的呢。</p>
+
+        <h3>关于下载量</h3>
+        <p>咱们光蓝奏云一个平台，下载量都突破 5000+ 了，GitHub 上的下载量粗略算一下也有个 2500+，感谢！</p>
+        <figure class="author-fig">
+          <img src="img/author/07-downloads.png" alt="蓝奏云后台下载量" loading="lazy">
+          <figcaption>图 7：蓝奏云后台下载量</figcaption>
+        </figure>
+        <p>此外，考虑到国内通过 GitHub 下载更新包太随缘了，有时候挂加速器也不好使，所以从 3.2.0 开始换成了蓝奏云。之前没开会员，蓝奏云上传的文件必须带密码，外链也没法固定，所以才没走蓝奏云；现在下血本开会员了，后面大家更新应该会好受一些，也算是对大家支持的一种微不足道的回馈了。</p>
+        <figure class="author-fig">
+          <img src="img/author/08-vip.png" alt="蓝奏云会员交易记录" loading="lazy">
+          <figcaption>图 8：蓝奏云会员</figcaption>
+        </figure>
+
+        <h3>最后，关于安全</h3>
+        <p>另外不得不说一些安全上的事情：大家认准我的 GitHub 主页和官网里的链接，不要轻信他人。本程序<strong>不收费、不收费、不收费、不收费、不收费</strong>，不要被骗了，也请不要利用本程序去牟利，被我发现有你好看的。</p>
+        <p>若你发现有人利用本程序牟利，请通过任意方式联系到我，万分感谢。</p>
+
+        <p class="author-sign">—— zksbx<br>2026 年 12 月 22 日</p>
+      </div>
     </div>
   </div>
 </section>
@@ -709,9 +819,8 @@
         if (text) text.textContent = '最新版本 v' + d.version;
         if (num) num.textContent = 'v' + d.version;
         if (d.url) {
-          var dl = document.getElementById('dlPrimary');
           var main = document.getElementById('mainDownload');
-          if (dl) dl.href = d.url;
+          // dlPrimary 现在是蓝奏云入口，由上面 data-lanzou 的脚本负责，别再覆盖它
           if (main) main.href = d.url;
         }
       })

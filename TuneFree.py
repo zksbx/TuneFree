@@ -81,11 +81,13 @@ try:  # 版本号统一放在 version.py，老版本打包里没有这个文件�
     from version import (
         VERSION, GITHUB_URL, GITHUB_RELEASES_URL, GITHUB_LATEST_API,
         GITHUB_LATEST_PAGE, VERSION_JSON_URLS, QQ_GROUP, DOWNLOAD_URL,
-        SITE_URL, SITE_PRIMARY, SITE_PAGE,
+        SITE_URL, SITE_PRIMARY, SITE_PAGE, LANZOU_URL, LANZOU_PWD,
     )
 except Exception:  # pragma: no cover
-    VERSION = "3.1.6"
+    VERSION = "3.2.0"
     DOWNLOAD_URL = ""
+    LANZOU_URL = ""
+    LANZOU_PWD = ""
     SITE_URL = "https://zksbx.github.io/TuneFree/"
     SITE_PRIMARY = SITE_URL
     SITE_PAGE = SITE_PRIMARY.rstrip("/") + "/tunefree.html"
@@ -233,6 +235,82 @@ def _http_json(url, timeout):
     })
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8", "replace"))
+
+
+def md_to_html(notes):
+    """把 Releases 里的 markdown 说明转成弹窗能直接显示的 HTML。
+
+    只覆盖常见写法：标题、列表、粗体、行内代码、链接、代码块、分隔线。
+    转义在切分之后做，链接里的 & 之类的字符才不会坏。
+    """
+    text = (notes or "").replace("\r\n", "\n").replace("\r", "\n")
+    if not text.strip():
+        return ""
+    if "<!--" in text:  # issue 模板里的注释标记
+        text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
+
+    def inline(raw):
+        s = html.escape(raw)
+        s = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", s)
+        s = re.sub(r"`([^`]+)`", r"<code>\1</code>", s)
+        s = re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)", r'<a href="\2">\1</a>', s)
+        s = re.sub(r"(?<![\"'>=])(https?://[^\s<]+)", r'<a href="\1">\1</a>', s)
+        return s
+
+    blocks = []
+    bullet_open = False
+    code_open = False
+    code_lines = []
+
+    def close_bullet():
+        nonlocal bullet_open
+        if bullet_open:
+            blocks.append("</ul>")
+            bullet_open = False
+
+    for raw in text.splitlines():
+        line = raw.rstrip()
+        if line.strip().startswith("```"):
+            if code_open:
+                blocks.append("<pre>%s</pre>" % html.escape("\n".join(code_lines)))
+                code_open = False
+                code_lines = []
+            else:
+                close_bullet()
+                code_open = True
+            continue
+        if code_open:
+            code_lines.append(line)
+            continue
+        s = line.strip()
+        if not s:
+            close_bullet()
+            continue
+        if s.startswith("#"):
+            close_bullet()
+            level = min(3, len(s) - len(s.lstrip("#")))
+            blocks.append("<h%d>%s</h%d>" % (level + 1, inline(s.lstrip("#").strip()), level + 1))
+            continue
+        if s in ("---", "***", "___"):
+            close_bullet()
+            blocks.append("<hr>")
+            continue
+        if re.match(r"^[-*+]\s+", s):
+            if not bullet_open:
+                blocks.append("<ul>")
+                bullet_open = True
+            blocks.append("<li>%s</li>" % inline(re.sub(r"^[-*+]\s+", "", s)))
+            continue
+        if re.match(r"^\d+[.)]\s+", s):
+            close_bullet()
+            blocks.append("<p>%s</p>" % inline(s))
+            continue
+        close_bullet()
+        blocks.append("<p>%s</p>" % inline(s))
+    close_bullet()
+    if code_open and code_lines:
+        blocks.append("<pre>%s</pre>" % html.escape("\n".join(code_lines)))
+    return "".join(blocks)
 
 
 def fetch_latest_release(timeout=4.0):
@@ -792,6 +870,7 @@ QPushButton#setBtn:disabled { color: #b3afa4; border-color: #ecebe4; background:
 /* 更新弹窗：说明用小字号，进度条跟设置页滑块一个调子 */
 QDialog#updateDlg { background: #ffffff; }
 QLabel#updateNotes { color: #26251e; font-size: 9.4pt; }
+QTextBrowser#updateNotes { background: transparent; border: none; color: #26251e; font-size: 9.4pt; }
 QProgressBar#updateBar { background: #f2f1ec; border: none; border-radius: 3px; }
 QProgressBar#updateBar::chunk { background: #cf4a12; border-radius: 3px; }
 
@@ -933,6 +1012,7 @@ QPushButton#setBtn:disabled { color: #5c6065; border-color: #1e2023; background:
 /* 更新弹窗：说明用小字号，进度条跟设置页滑块一个调子 */
 QDialog#updateDlg { background: #0d0d0d; }
 QLabel#updateNotes { color: #f4f4f6; font-size: 9.4pt; }
+QTextBrowser#updateNotes { background: transparent; border: none; color: #f4f4f6; font-size: 9.4pt; }
 QProgressBar#updateBar { background: #17181b; border: none; border-radius: 3px; }
 QProgressBar#updateBar::chunk { background: #57c1ff; border-radius: 3px; }
 
@@ -1280,6 +1360,11 @@ PALETTE_BASE = {
 
 PALETTE = {name: dict(colors) for name, colors in PALETTE_BASE.items()}
 
+# 沉浸页歌词两色：单独存，不放进 PALETTE_BASE —— 换色时 apply_theme_overrides
+# 会拿色板去替换 QSS，纯白色值（#ffffff）混进去会把整张界面的白都改掉。
+LYRIC_DEFAULTS = {"on": "#6aa8ff", "off": "#ffffff"}
+LYRIC_COLORS = dict(LYRIC_DEFAULTS)
+
 STATUS_TEXT = {
     "pending": "待转换", "ready": "待转换", "working": "处理中",
     "done": "已完成", "failed": "失败", "skipped": "已跳过", "local": "本地",
@@ -1287,10 +1372,12 @@ STATUS_TEXT = {
 
 # -------------------- 配色方案 --------------------
 SCHEME_SLOTS = 3          # 最多允许用户存几套自定义配色
-SCHEME_EDIT_KEYS = ("bg", "panel", "fg", "sub", "line", "accent")
+SCHEME_EDIT_KEYS = ("bg", "panel", "fg", "sub", "line", "accent",
+                    "lyric_on", "lyric_off")
 SCHEME_EDIT_LABELS = {
     "bg": "背景", "panel": "面板 / 卡片", "fg": "正文",
     "sub": "次要文字", "line": "分割线", "accent": "强调色",
+    "lyric_on": "歌词 · 已唱", "lyric_off": "歌词 · 未唱",
 }
 _SCHEME_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 
@@ -1378,6 +1465,26 @@ def scheme_colors(base, colors):
         out.setdefault("accent_soft", _mix_color(accent, panel, 0.12))
         out.setdefault("sel", _mix_color(accent, panel, 0.07))
     return out
+
+
+def _split_lyric_colors(colors):
+    """把歌词两色从方案色里摘出来：它们不进 PALETTE_BASE，也不参与 QSS 替换。"""
+    rest = {}
+    lyric = {}
+    for key, value in (colors or {}).items():
+        if key in ("lyric_on", "lyric_off"):
+            lyric[key] = value
+        else:
+            rest[key] = value
+    return rest, lyric
+
+
+def apply_lyric_colors(colors):
+    """歌词两色独立生效；只做 QColor 校验，合法才采纳。"""
+    for key, default in LYRIC_DEFAULTS.items():
+        value = (colors or {}).get("lyric_" + key) or default
+        if _SCHEME_COLOR_RE.match(str(value or "")):
+            LYRIC_COLORS[key] = str(value).lower()
 
 
 _FONT_SIZE_RE = re.compile(r"font-size:\s*([0-9]*\.?[0-9]+)pt")
@@ -2692,6 +2799,12 @@ class LyricPanel(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setAttribute(Qt.WA_StyledBackground, False)
+        # 逐字扫过：line 只按行切换，karaoke 每 33ms 按播放位置重画当前行
+        self.lyric_style = "line"
+        self._now_ms = 0
+        self._tick_timer = QTimer(self)
+        self._tick_timer.setInterval(33)
+        self._tick_timer.timeout.connect(self._on_tick)
         self.hide()
         self.lines = []        # [(ms, text)]
         self.trans = []
@@ -2762,6 +2875,7 @@ class LyricPanel(QWidget):
         self._tr_map = {}
         self.active = -1
         self._pos = 0.0
+        self._now_ms = 0
         self.cover = None
         if cover_path and os.path.exists(cover_path):
             pix = QPixmap(cover_path)
@@ -2797,8 +2911,10 @@ class LyricPanel(QWidget):
         self._stop_anim(self._anim)
         self._anim = None
         self._pos = 0.0
+        self._now_ms = 0
         self._fade_in(200)
         self.update()
+        self._sync_timer()
 
     def current_line(self):
         """当前这句的 (原文, 译文)；没有歌词或还没唱到返回两个空串。"""
@@ -2815,6 +2931,7 @@ class LyricPanel(QWidget):
     def set_position(self, ms):
         if not self.lines:
             return
+        self._now_ms = int(ms)
         idx = -1
         for i, (at, _text) in enumerate(self.lines):
             if at <= ms:
@@ -2822,6 +2939,8 @@ class LyricPanel(QWidget):
             else:
                 break
         if idx == self.active:
+            if self.lyric_style == "karaoke" and idx >= 0:
+                self.update()
             return
         first = self.active < 0
         self.active = idx
@@ -2841,6 +2960,77 @@ class LyricPanel(QWidget):
             self.update()
         else:
             self._animate_pos(target, 200 + int(min(delta, 3.0) * 70))
+
+    # ---- 歌词扫动 ----
+    def set_style(self, style):
+        self.lyric_style = "karaoke" if style == "karaoke" else "line"
+        self.update()
+        self._sync_timer()
+
+    def _sync_timer(self):
+        style = getattr(self, "lyric_style", "line")
+        want = (style == "karaoke" and self.isVisible() and bool(self.lines))
+        if want and not self._tick_timer.isActive():
+            self._tick_timer.start()
+        elif not want and self._tick_timer.isActive():
+            self._tick_timer.stop()
+
+    def _on_tick(self):
+        if self.lyric_style != "karaoke":
+            self._tick_timer.stop()
+            return
+        pos = getattr(getattr(self.window(), "player", None), "position", None)
+        try:
+            ms = int(pos()) if callable(pos) else -1
+        except Exception:
+            ms = -1
+        if ms < 0:
+            self._tick_timer.stop()   # 播放器停着，别空转
+            return
+        if ms != self._now_ms:
+            self._now_ms = ms
+            self.update()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._sync_timer()
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        self._sync_timer()
+
+    def _paint_karaoke(self, p, rect, text, alpha, start_ms, end_ms=None):
+        """当前行：未唱色铺满，再按播放进度裁出已唱部分画前景色。"""
+        off = QColor(LYRIC_COLORS.get("off") or "#ffffff")
+        off.setAlphaF(max(0.0, min(1.0, 0.57 * alpha)))
+        p.setPen(off)
+        p.drawText(rect, Qt.AlignLeft | Qt.AlignVCenter, text)
+        text = text or ""
+        if not text or start_ms is None:
+            return
+        start_ms = int(start_ms)
+        if not end_ms or end_ms <= start_ms:
+            end_ms = start_ms + 3200
+        progress = (float(self._now_ms) - float(start_ms)) / float(end_ms - start_ms)
+        if progress <= 0.0:
+            return
+        progress = min(1.0, progress)
+        n = len(text)
+        k = int(progress * n)
+        frac = progress * n - k
+        fm = p.fontMetrics()
+        x = float(fm.horizontalAdvance(text[:k]))
+        if k < n:
+            x += frac * fm.horizontalAdvance(text[k])
+        if x <= 0.5:
+            return
+        on = QColor(LYRIC_COLORS.get("on") or "#6aa8ff")
+        on.setAlphaF(max(0.0, min(1.0, alpha)))
+        p.save()
+        p.setClipRect(QRectF(rect.left(), rect.top(), x, rect.height()))
+        p.setPen(on)
+        p.drawText(rect, Qt.AlignLeft | Qt.AlignVCenter, text)
+        p.restore()
 
     # ================= 播放页 =================
 
@@ -3158,8 +3348,14 @@ class LyricPanel(QWidget):
                     col = QColor(255, 255, 255, int(112 * alpha))
                 p.setFont(f)
                 p.setPen(col)
-                p.drawText(QRectF(rx, y - 34, rw, 40),
-                           Qt.AlignLeft | Qt.AlignVCenter, text)
+                line_rect = QRectF(rx, y - 34, rw, 40)
+                if cur and self.lyric_style == "karaoke":
+                    next_ms = None
+                    if i + 1 < len(self.lines):
+                        next_ms = int(self.lines[i + 1][0])
+                    self._paint_karaoke(p, line_rect, text, alpha, int(at), next_ms)
+                else:
+                    p.drawText(line_rect, Qt.AlignLeft | Qt.AlignVCenter, text)
                 tr = self._tr_map.get(int(at), "")
                 if tr and d < 3.4:
                     f.setPointSizeF(9.75 * ls)
@@ -4013,6 +4209,30 @@ class SettingsDialog(QDialog):
             cb.toggled.connect(lambda on, k=key: self._on_behavior(k, on))
             lay.addWidget(cb)
             self.behavior_checks[key] = cb
+
+        # 沉浸页歌词：逐行高亮 / 逐字扫过
+        title = QLabel("歌词显示")
+        title.setObjectName("setLabel")
+        lay.addWidget(title)
+        style_row = QWidget()
+        style_lay = QHBoxLayout(style_row)
+        style_lay.setContentsMargins(0, 0, 0, 0)
+        style_lay.setSpacing(18)
+        self.lyric_style_radios = {}
+        for key, text in (("line", "逐行高亮（默认）"), ("karaoke", "逐字扫过")):
+            rb = QRadioButton(text)
+            rb.setObjectName("setRadio")
+            rb.setCursor(Qt.PointingHandCursor)
+            rb.toggled.connect(lambda on, k=key: self._on_lyric_style(on, k))
+            self.lyric_style_radios[key] = rb
+            style_lay.addWidget(rb)
+        style_lay.addStretch(1)
+        lay.addWidget(style_row)
+        style_tip = QLabel("只影响沉浸播放页；没有时间轴数据的歌仍按逐行显示。")
+        style_tip.setObjectName("setHint")
+        style_tip.setWordWrap(True)
+        lay.addWidget(style_tip)
+
         self.hotkey_tip = QLabel("")
         self.hotkey_tip.setObjectName("setHint")
         self.hotkey_tip.setWordWrap(True)
@@ -4273,7 +4493,10 @@ class SettingsDialog(QDialog):
         base = slot["base"] if slot else ("dark" if win.is_dark else "light")
         for key, (swatch, value) in self.color_swatches.items():
             picked = (slot.get("colors") or {}).get(key, "") if slot else ""
-            color = picked or PALETTE[base][key]
+            if key.startswith("lyric_"):
+                color = picked or LYRIC_DEFAULTS[key[6:]]
+            else:
+                color = picked or PALETTE[base][key]
             swatch.setStyleSheet(
                 "QPushButton#swatchBtn { background: %s; border: 1px solid rgba(0,0,0,0.16);"
                 " border-radius: 6px; }" % color)
@@ -4289,6 +4512,8 @@ class SettingsDialog(QDialog):
 
         for key, rb in self.name_radios.items():
             rb.setChecked(key == win.name_format)
+        for key, rb in getattr(self, "lyric_style_radios", {}).items():
+            rb.setChecked(key == getattr(win, "lyric_style", "line"))
 
         path = win.cache_path()
         self.cache_label.setText(path)
@@ -4330,7 +4555,11 @@ class SettingsDialog(QDialog):
             self.win.notify("先选一套自定义配色，再改颜色")
             return
         slot = self.win.scheme_slots[index]
-        current = (slot.get("colors") or {}).get(key) or PALETTE[slot["base"]][key]
+        picked = (slot.get("colors") or {}).get(key)
+        if key.startswith("lyric_"):
+            current = picked or LYRIC_DEFAULTS[key[6:]]
+        else:
+            current = picked or PALETTE[slot["base"]][key]
         color = QColorDialog.getColor(
             QColor(current), self, "选择「%s」颜色" % SCHEME_EDIT_LABELS[key])
         if not color.isValid():
@@ -4357,6 +4586,11 @@ class SettingsDialog(QDialog):
         if self._building or not on:
             return
         self.win.set_name_format(key)
+
+    def _on_lyric_style(self, on, key):
+        if self._building or not on:
+            return
+        self.win.set_lyric_style(key)
 
     def _change_cache(self):
         self.win.change_cache_dir()
@@ -4914,6 +5148,7 @@ class TuneFreeWindow(QMainWindow):
 
         self.lyric_panel = LyricPanel(central)
         self.lyric_panel.hide()
+        self.lyric_panel.set_style(getattr(self, "lyric_style", "line"))
 
         self.build_options_panel()
 
@@ -5372,6 +5607,8 @@ class TuneFreeWindow(QMainWindow):
         """切配色方案：浅色 / 深色 / 三套自定义槽。自定义色直接覆盖内置调色板。"""
         base, colors = resolve_scheme(scheme_id, self.scheme_slots)
         colors = scheme_colors(base, colors)
+        colors, lyric = _split_lyric_colors(colors)
+        apply_lyric_colors(lyric)
         # 自绘控件（列表、侧栏、歌词、浮窗）读的是 PALETTE，得同步改，
         # 否则会出现「QSS 变绿了、胶囊还是橙的」这种半吊子效果。
         for name, factory in PALETTE_BASE.items():
@@ -5625,6 +5862,8 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
                 scheme = base        # 槽位已空，退回它的基底
         self.scheme = scheme
         colors = scheme_colors(base, colors)
+        colors, lyric = _split_lyric_colors(colors)
+        apply_lyric_colors(lyric)
         for name, factory in PALETTE_BASE.items():
             PALETTE[name] = dict(factory)
         PALETTE[base].update(colors)
@@ -5634,6 +5873,10 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         self.is_dark = base == "dark"
         self.font_scale = self._clamp_scale(s.value("ui/font_scale", 1.0), 0.85, 1.35)
         self.lyric_font_scale = self._clamp_scale(s.value("ui/lyric_font_scale", 1.0), 0.8, 1.6)
+        self.lyric_style = "karaoke" if str(s.value("ui/lyric_style", "line")) == "karaoke" else "line"
+        panel = getattr(self, "lyric_panel", None)
+        if panel is not None:
+            panel.set_style(self.lyric_style)
 
         mode = str(s.value("ui/name_format", NAME_FORMATS[0][0]))
         valid = [k for k, _ in NAME_FORMATS]
@@ -5679,6 +5922,7 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         s.setValue("ui/dark", "1" if self.is_dark else "0")
         s.setValue("ui/font_scale", self.font_scale)
         s.setValue("ui/lyric_font_scale", self.lyric_font_scale)
+        s.setValue("ui/lyric_style", self.lyric_style)
         s.setValue("ui/bitrate", self.current_bitrate())
         s.setValue("ui/no_mp3", "1" if self.cb_no_mp3.isChecked() else "0")
         s.setValue("ui/keep_flac", "1" if self.cb_keep_flac.isChecked() else "0")
@@ -5769,6 +6013,20 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         if save:
             try:
                 self.settings.setValue("ui/lyric_font_scale", value)
+                self.settings.sync()
+            except Exception:
+                pass
+
+    def set_lyric_style(self, style, save=True):
+        """沉浸页歌词的扫动方式：line 逐行高亮 / karaoke 逐字扫过。"""
+        style = "karaoke" if style == "karaoke" else "line"
+        self.lyric_style = style
+        panel = getattr(self, "lyric_panel", None)
+        if panel is not None:
+            panel.set_style(style)
+        if save:
+            try:
+                self.settings.setValue("ui/lyric_style", style)
                 self.settings.sync()
             except Exception:
                 pass
@@ -7676,21 +7934,32 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         sub.setObjectName("metaText")
         lay.addWidget(sub)
 
-        summary = self._update_summary(notes)
-        if summary:
-            body = QLabel()
+        accent = PALETTE["dark" if self.is_dark else "light"]["accent"]
+        body_html = md_to_html(notes)
+        if body_html:
+            body = QTextBrowser()
             body.setObjectName("updateNotes")
-            body.setWordWrap(True)
-            body.setMinimumWidth(420)
-            body.setTextFormat(Qt.RichText)
-            lines = [html.escape(x) for x in summary.splitlines()]
-            body.setText("<div style='line-height:140%%;'>%s</div>" % "<br>".join(lines))
+            body.setOpenExternalLinks(True)
+            body.setFrameShape(QFrame.NoFrame)
+            body.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+            body.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+            body.setFixedWidth(440)
+            body.document().setDefaultFont(self.font())
+            body.document().setDefaultStyleSheet(
+                "p { margin: 4px 0; } h2, h3, h4 { margin: 8px 0 4px 0; font-weight: 600; }"
+                "h2 { font-size: 11.6pt; } h3 { font-size: 10.8pt; } h4 { font-size: 10.2pt; }"
+                "ul { margin: 2px 0 4px 18px; } li { margin: 1px 0; }"
+                "code { background: rgba(128,128,128,0.16); }"
+                "a { color: %s; }" % accent)
+            body.setHtml(body_html)
+            body.document().adjustSize()
+            doc_h = int(body.document().size().height()) + 8
+            body.setFixedHeight(max(80, min(300, doc_h)))
             lay.addWidget(body)
 
-        accent = PALETTE["dark" if self.is_dark else "light"]["accent"]
         hint = QLabel(
-            '下载要连 GitHub，慢的话可以先用加速器再点「立即更新」：'
-            '<a href="https://steampp.net/" style="color:%s">steampp.net</a>' % accent
+            '自动更新从 GitHub 下载；打不开 GitHub 时可以点下面的「蓝奏云下载」手动装'
+            '（提取码 %s，点按钮会自动复制）。' % LANZOU_PWD
         )
         hint.setObjectName("metaText")
         hint.setTextFormat(Qt.RichText)
@@ -7719,6 +7988,10 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         later.setObjectName("secondaryBtn")
         later.clicked.connect(dlg.reject)
         row.addWidget(later)
+        lanzou = QPushButton("蓝奏云下载")
+        lanzou.setObjectName("secondaryBtn")
+        lanzou.clicked.connect(self._open_lanzou)
+        row.addWidget(lanzou)
         go = QPushButton("立即更新")
         go.setObjectName("primaryBtn")
         go.clicked.connect(self.start_self_update)
@@ -7753,6 +8026,17 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         webbrowser.open(self._update_url or DOWNLOAD_URL)
         if getattr(self, "_update_dlg", None) is not None:
             self._update_dlg.accept()
+
+    def _open_lanzou(self):
+        """备用下载：打开蓝奏云，提取码直接放进剪贴板。"""
+        if not LANZOU_URL:
+            return
+        webbrowser.open(LANZOU_URL)
+        try:
+            QApplication.clipboard().setText(LANZOU_PWD)
+        except Exception:
+            pass
+        self.notify("已打开蓝奏云，提取码 %s 已复制" % LANZOU_PWD)
 
     def start_self_update(self):
         """点「立即更新」：转换先停干净，再后台下包、解压、写覆盖脚本。"""
@@ -7791,7 +8075,8 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
 
     def _on_update_ready(self, ok, payload):
         if not ok:
-            self._update_status.setText("更新失败：%s" % payload)
+            self._update_status.setText(
+                "更新失败：%s · 可以点「蓝奏云下载」手动安装" % payload)
             self._update_go.setEnabled(True)
             self._update_go.setText("重试")
             self._update_later.setEnabled(True)

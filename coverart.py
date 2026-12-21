@@ -70,6 +70,48 @@ def _image_size(path):
     return _png_size(data)
 
 
+_ENTRIES = {"key": None, "items": []}
+
+
+def _entries(folder):
+    """缓存目录里的图片清单（路径, 归一化名, 字节数），按目录 mtime 失效。
+
+    以前每首歌都 glob 一遍整个目录，几千张图时一次就要几十毫秒；
+    列表本身在两次扫描之间不会变，缓存一份就够。
+    """
+    try:
+        st = os.stat(folder)
+        key = (folder, st.st_mtime_ns, st.st_size)
+    except OSError:
+        return []
+    if _ENTRIES["key"] == key:
+        return _ENTRIES["items"]
+    items = []
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return []
+    for name in names:
+        if os.path.splitext(name)[1].lower() not in IMAGE_EXTS:
+            continue
+        path = os.path.join(folder, name)
+        try:
+            size = os.path.getsize(path)
+        except OSError:
+            size = 0
+        items.append((path, _norm(name), size))
+    _ENTRIES["key"] = key
+    _ENTRIES["items"] = items
+    return items
+
+
+def warm():
+    """提前把目录清单读进内存，正式找封面时就不用再列目录了。"""
+    folder = picture_cache_dir()
+    if folder:
+        _entries(folder)
+
+
 def find_cover(artist, album):
     """按歌手 + 专辑在缓存里找封面，返回最合适的一张路径；找不到返回空串。
 
@@ -84,10 +126,7 @@ def find_cover(artist, album):
         return ""
 
     scored = []
-    for path in glob.glob(os.path.join(folder, "*")):
-        if os.path.splitext(path)[1].lower() not in IMAGE_EXTS:
-            continue
-        name = _norm(os.path.basename(path))
+    for path, name, size in _entries(folder):
         artist_hit = bool(want_artist) and want_artist[:10] in name
         album_hit = bool(want_album) and want_album in name
         if album_hit:
@@ -97,10 +136,6 @@ def find_cover(artist, album):
         else:
             continue
         width, height = _image_size(path)
-        try:
-            size = os.path.getsize(path)
-        except OSError:
-            size = 0
         scored.append((score, width * height, size, path))
 
     if not scored:

@@ -5,7 +5,7 @@
 TuneFree.py（界面）和 main.py（后端）都从这里读，不会出现两处版本号不一致。
 """
 
-VERSION = "3.1.6"
+VERSION = "3.2.0"
 
 GITHUB_REPO = "zksbx/TuneFree"
 GITHUB_URL = "https://github.com/" + GITHUB_REPO
@@ -38,3 +38,6 @@ SITE_PAGE = SITE_PRIMARY.rstrip("/") + "/tunefree.html"
 # 「查看更新」按钮跳转的地址，想改蓝奏云就填蓝奏云链接
 DOWNLOAD_URL = SITE_PAGE + "#download"
 
+# 蓝奏云（官网与更新弹窗的备用下载）。分享的是文件夹，里面放各版本的安装包。
+LANZOU_URL = "https://wwbtj.lanzouc.com/b01d7csi8j"
+LANZOU_PWD = "0211"

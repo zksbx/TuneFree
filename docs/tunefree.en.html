@@ -188,6 +188,16 @@
     .support-tip{text-align:center;max-width:none}
   }
 
+  /* 作者的话 */
+  .author-body{max-width:720px;margin:0 auto;font-size:.95rem;color:var(--text-2);line-height:1.95}
+  .author-body p{margin:0 0 15px}
+  .author-body h3{font-size:1.02rem;color:var(--text);margin:26px 0 10px}
+  .author-body strong{color:var(--text)}
+  .author-fig{margin:20px 0 24px}
+  .author-fig img{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+  .author-fig figcaption{font-size:.8rem;color:var(--text-2);margin-top:8px;text-align:center}
+  .author-sign{margin-top:28px;padding-top:16px;border-top:1px dashed var(--line);text-align:right;font-size:.9rem}
+
   /* 页脚 */
   footer{border-top:1px solid var(--line);padding:34px 0 46px;color:var(--text-2);font-size:.86rem}
   footer .cols{display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap}
@@ -219,6 +229,7 @@
       <a href="#download">Download</a>
       <a href="#help">Help</a>
       <a href="#faq">FAQ</a>
+      <a href="#author">About</a>
       <a href="#support">Support</a>
       <a href="https://github.com/zksbx/TuneFree" target="_blank" rel="noopener">GitHub</a>
     </div>
@@ -236,12 +247,12 @@
       then re-encodes them to everyday MP3. All of it happens on your own machine — nothing uploaded, nothing online.
     </p>
     <div class="cta">
-      <a class="btn btn-primary" id="mainDownload" href="https://github.com/zksbx/TuneFree/releases/latest" target="_blank" rel="noopener">⬇ Download for Windows</a>
-      <a class="btn btn-ghost" id="mainLanzou" data-lanzou href="#download" title="Lanzou mirror — no login needed">☁ Mirror download</a>
+      <a class="btn btn-primary" id="mainLanzou" data-lanzou href="#download" title="Lanzou — direct in mainland China, no login">☁ Download from Lanzou</a>
+      <a class="btn btn-ghost" id="mainDownload" href="https://github.com/zksbx/TuneFree/releases/latest" target="_blank" rel="noopener">Download from GitHub</a>
     </div>
-    <p class="cta-hint">The mirror is on <b>Lanzou</b> — no login, no sign-up. Access code <span class="pwd-pill">0211</span> is copied for you when you click.</p>
+    <p class="cta-hint">The recommended channel is <b>Lanzou</b> — direct in mainland China, no login, no sign-up. Access code <span class="pwd-pill">0211</span> is copied for you when you click.</p>
     <p class="meta">
-      <span id="verText">Latest v3.1.6</span>
+      <span id="verText">Latest v3.2.0</span>
     </p>
   </div>
 </header>
@@ -311,22 +322,23 @@
 <section id="download">
   <div class="wrap">
     <h2>Download</h2>
-    <p class="sub">GitHub is recommended — always the newest and the cleanest. Use the mirror when GitHub is unreachable.</p>
+    <p class="sub">Lanzou is recommended — direct in mainland China, no login. GitHub is the mirror; same build.</p>
     <div class="dl">
       <div class="dl-main">
-        <div class="ver"><b id="verNum">v3.1.6</b><span class="badge">Latest</span></div>
+        <div class="ver"><b id="verNum">v3.2.0</b><span class="badge">Latest</span></div>
         <div class="filesize" id="sizeText">Windows 10 / 11 64-bit · Portable · Unzip and run · 73.2 MB download</div>
-        <a class="btn btn-primary" id="dlPrimary" href="https://github.com/zksbx/TuneFree/releases/latest" target="_blank" rel="noopener">⬇ Download from GitHub</a>
+        <a class="btn btn-primary" id="dlPrimary" data-lanzou href="#download">☁ Download from Lanzou</a>
+        <a class="btn btn-ghost" href="https://github.com/zksbx/TuneFree/releases/latest" target="_blank" rel="noopener">Download from GitHub</a>
         <ul class="changelog">
-          <li>Songs with no ekey are no longer saved as unplayable "fake FLAC" files: when QQ Music has no key for a song, the decrypt API hands the ciphertext back as-is — that used to look like success, now it is caught at once and the half-written output is deleted</li>
-          <li>The check goes beyond the header: the first 4 KB of the output is compared byte-for-byte with the source's, so ciphertext that happens to start like an audio file is still caught</li>
-          <li>The message explains the fix: play the song through in QQ Music, fully quit the app and reopen it, then retry</li>
-          <li>Fake FLAC files left by older versions are recognised and decrypted again automatically when you rerun that batch</li>
-          <li>The completion dialog's "common causes" list gained an ekey entry</li>
+          <li>The immersive player can now "sweep" lyrics word by word: the current line fills with the accent colour as playback advances, and Settings lets you switch back to plain line highlighting</li>
+          <li>Custom colour schemes gained two more slots — "lyric · sung" and "lyric · unsung" — that can be tuned separately; built-in schemes keep their look</li>
+          <li>The update dialog now shows the full release notes: headings, lists, bold text, code and links render as Markdown, and long notes scroll inside the dialog</li>
+          <li>Lanzou first for downloads: the site and the update dialog both lead with the Lanzou entry, GitHub stays as the mirror, and a failed auto-update points you at the Lanzou download</li>
+          <li>The accelerator hint in the update dialog was replaced with a plain explanation of the two download channels</li>
         </ul>
         <p class="meta" style="text-align:left;margin-top:14px">
-          Older builds live on the <a href="https://github.com/zksbx/TuneFree/releases" target="_blank" rel="noopener">Releases page</a>.
-          The app tells you when an update is out, so there is no need to check back here. Downloads come from GitHub — if that is slow, use an <a href="https://steampp.net/" target="_blank" rel="noopener">accelerator</a> first.
+          Older builds are listed under "Previous versions" below; the Lanzou folder holds every release, pick by version name.
+          The app tells you when an update is out, so there is no need to check back here.
         </p>
       </div>
       <div class="dl-side">
@@ -343,11 +355,30 @@
           <a href="https://github.com/zksbx/TuneFree/releases" target="_blank" rel="noopener">View →</a>
         </div>
         <div class="mirror">
+          <div><b>Previous versions</b><small>Every build since 3.2.0 lives in the Lanzou folder</small></div>
+          <a data-lanzou href="#download">Open →</a>
+        </div>
+        <div class="mirror">
           <div><b>macOS version</b><small>Built independently by Dora-z — not this repo's code</small></div>
           <a href="https://github.com/Dora-z/TuneFree_Mac" target="_blank" rel="noopener">Go →</a>
         </div>
       </div>
     </div>
+
+    <details style="margin:26px 0 0">
+      <summary style="cursor:pointer;font-weight:600;margin-bottom:10px">Previous versions</summary>
+      <ul class="changelog">
+        <li><b>v3.1.7</b> · 2026-12-20 · songs without an ekey are no longer saved as unplayable "fake FLAC" files, and the message explains the fix</li>
+        <li><b>v3.1.6</b> · 2026-12-19 · a batch of decryption and conversion stability fixes</li>
+        <li><b>v3.1.5</b> · 2026-12-13 · customisable output folder (defaults to the <code>output</code> folder next to your songs; older behaviour is kept)</li>
+        <li><b>v3.1.4</b> · 2026-12-11 · plain mp3 / flac / ogg playback, separate OGG and FLAC to MP3 conversion, faster start on large folders</li>
+        <li><b>v3.1.3</b> · 2026-12-09 · chunked streaming decrypt, immersive lyrics page, playback order and cover fixes</li>
+      </ul>
+      <p class="meta" style="text-align:left;margin-top:10px">
+        Builds are in the Lanzou folder — pick by version name. What changed in each release is on
+        <a href="https://github.com/zksbx/TuneFree/releases" target="_blank" rel="noopener">GitHub Releases</a>.
+      </p>
+    </details>
 
     <div class="notice">
       <b>⚠️ Read this first — it prevents most problems:</b>
@@ -516,6 +547,86 @@
       icon and naming from "Doubao" · documentation framework organised with DeepSeek ·
       macOS version implemented and maintained independently by <a href="https://github.com/Dora-z/TuneFree_Mac" target="_blank" rel="noopener">Dora-z</a> ·
       and years of format knowledge from the Unlock Music community.
+    </div>
+  </div>
+</section>
+
+<section id="author">
+  <div class="wrap">
+    <h2>A note from the author</h2>
+    <p class="sub">How TuneFree went from a car USB drive to where it is today.</p>
+    <div class="card" style="padding:28px 30px">
+      <div class="author-body">
+        <p>Hello everyone, I'm zksbx, the maintainer of TuneFree.</p>
+        <p>In March this year, right before the second semester of my sophomore year, my father complained about a car USB drive full of pop songs he'd bought from a certain online marketplace: too many songs, all mixed up, poor sound quality, and he could never find the ones he actually liked. For him, paying for a music subscription is absolutely out of the question.</p>
+        <p>So I started wondering: why not pick the songs I like myself and make my own car USB drive? I began reading up on everything and hunting down resources left by people before me — unlock-music and the like. Everything I could find publicly, online sites and open-source projects alike, had no perfect solution to this pain point; each was a little imperfect in some way. Then I started turning to DeepSeek for help.</p>
+        <figure class="author-fig">
+          <img src="img/author/01-deepseek.png" alt="Asking DeepSeek for help" loading="lazy">
+          <figcaption>Fig. 1: Asking DeepSeek for help</figcaption>
+        </figure>
+        <p>Most of the tools recommended back then are no longer maintained, but it wasn't a total loss: I found <a href="https://github.com/ericjuice/music-decryptor" target="_blank" rel="noopener">ericjuice/music-decryptor</a>, and after testing it turned out to work — it's just that the barrier for a complete beginner is a bit high.</p>
+        <figure class="author-fig">
+          <img src="img/author/02-music-decryptor.png" alt="The music-decryptor project" loading="lazy">
+          <figcaption>Fig. 2: The music-decryptor project</figcaption>
+        </figure>
+        <p>Then I started "pressuring" DeepSeek to write me a program to use myself.</p>
+        <figure class="author-fig">
+          <img src="img/author/03-chat.png" alt="Chat history with DeepSeek" loading="lazy">
+          <figcaption>Fig. 3: Getting DeepSeek to write the program</figcaption>
+        </figure>
+
+        <h3>The first version</h3>
+        <p>Walking this road was hard. Don't laugh at me — at the time I was just an ordinary sophomore studying computer science at a vocational college. I had no money, so I only used the web version of ds, and every single line of code was copy-pasted (hahahahaha). I kept pressuring ds, and eventually the first version of TuneFree came out (I even remember the project name was DeepSeek's idea and the icon was generated by Doubao…).</p>
+        <p>The first TuneFree had no GUI at all; it was just a Python script, and users had to run it from the command line. It ran smoothly for me and I was overjoyed, thinking someone out there might find it useful, so I casually pushed it to GitHub and never expected anything more. Then, about ten days later, my QQ mailbox received an email from "Moli":</p>
+        <figure class="author-fig">
+          <img src="img/author/04-mail.png" alt="The email from Moli" loading="lazy">
+          <figcaption>Fig. 4: The email from Moli</figcaption>
+        </figure>
+
+        <h3>The first GUI</h3>
+        <p>This is what that GUI looked like. To me at the time (I think I was studying Java object-oriented programming), it was a completely different league — I could hardly accept being called "master" and "sir".</p>
+        <figure class="author-fig">
+          <img src="img/author/05-gui.png" alt="The first GUI by Moli" loading="lazy">
+          <figcaption>Fig. 5: The first GUI by Moli</figcaption>
+        </figure>
+        <p>That gave me a lot of inspiration. In my spare time I discussed things with ds, patching away at the GUI Moli provided, polishing it little by little based on feedback from group members. Then it went quiet for several months — partly because sophomore-year classes were just too many.</p>
+        <p>Later dsh burst onto the scene, and by then I had some money, so I wanted ds to optimize it again. At first I was still doing beautification work on top of the early version; the features were plain, and I only added things like the official website.</p>
+        <figure class="author-fig">
+          <img src="img/author/06-early.png" alt="The early beautified interface" loading="lazy">
+          <figcaption>Fig. 6: The early beautified interface</figcaption>
+        </figure>
+
+        <h3>Rewriting from scratch</h3>
+        <p>But the more I changed it, the more uncomfortable I felt — probably my OCD kicking in — so I started pressuring ds to tear it down and rewrite it. Along the way I had it easy: I just dumped a big pile of requirements over, while poor dsh ran for hours on end. But I really did spend money on it. I worried that too much context would make ds dumber, so every so many tokens I switched to a new conversation and handed off the work.</p>
+        <p>I also tried making a Mac version myself, but as a poor student I had no Mac. I thought about setting up a virtual machine, but it froze my machine to death. Luckily, Dora-z stepped in and got the Mac version done — check it out here if you need it: <a href="https://github.com/Dora-z/TuneFree_Mac" target="_blank" rel="noopener">Dora-z/TuneFree_Mac</a>.</p>
+        <p>Then, under my relentless pressure, version 3.x.x finally arrived. I've put plenty of thought and money into it along the way, but compared to ds it's nothing. In a word: a thousand thanks to DeepSeek, and to every contributor — people, teams, and projects — who has helped this project.</p>
+
+        <h3>The built-in player</h3>
+        <p>The player feature actually came from my own debugging: after decrypting and converting, I always had to open the folder, find the file, and double-click it just to know whether the conversion had succeeded. After a few times I got annoyed, so I threw in a built-in player — the idea was simply to check the result right after conversion, so it isn't exactly pretty.</p>
+        <p>It can't compare with projects built specifically as players. Many excellent players became popular recently — check them out if you're interested, they're really impressive.</p>
+
+        <h3>TuneFree's future</h3>
+        <p>About TuneFree's future: for various well-known reasons, TuneFree could be shut down at any time. But until then, if you have questions or requests, you can reach me through various channels. I check GitHub Issues from time to time; if it's urgent, you can find me through the QQ group or email — both are listed on this site.</p>
+        <p>As long as I think it's feasible and DeepSeek thinks it can do it, I'll do my best to make it happen. If you have ideas, you're also welcome to take our source code and combine it with other excellent open-source projects into a tool of your own — that's actually quite rewarding.</p>
+
+        <h3>Download numbers</h3>
+        <p>The Lanzou cloud mirror alone has passed 5,000+ downloads, and GitHub downloads come to roughly 2,500+ — thank you!</p>
+        <figure class="author-fig">
+          <img src="img/author/07-downloads.png" alt="Lanzou download stats" loading="lazy">
+          <figcaption>Fig. 7: Lanzou download stats</figcaption>
+        </figure>
+        <p>Also, because downloading update packages from GitHub in mainland China is so hit-or-miss — sometimes even an accelerator doesn't help — starting from 3.2.0 we switched to Lanzou cloud. Before that I hadn't bought a membership, and Lanzou files had to be password-protected with no fixed public link, which is why we didn't use it earlier. Now I've paid up for a membership; hopefully updates will be smoother for everyone, as a small token of appreciation for your support.</p>
+        <figure class="author-fig">
+          <img src="img/author/08-vip.png" alt="Lanzou membership receipt" loading="lazy">
+          <figcaption>Fig. 8: Lanzou membership</figcaption>
+        </figure>
+
+        <h3>A final word on safety</h3>
+        <p>One more thing about safety: stick to my GitHub profile and the links on the official site, and don't trust anyone else. This program is <strong>free — not charging, not charging, not charging, not charging, not charging</strong>. Don't get scammed, and please don't use this program to make money; if I find out, you won't like the consequences.</p>
+        <p>If you come across anyone using this program for profit, please contact me through any channel — thank you very much.</p>
+
+        <p class="author-sign">— zksbx<br>December 22, 2026</p>
+      </div>
     </div>
   </div>
 </section>
@@ -709,9 +820,8 @@
         if (text) text.textContent = 'Latest v' + d.version;
         if (num) num.textContent = 'v' + d.version;
         if (d.url) {
-          var dl = document.getElementById('dlPrimary');
           var main = document.getElementById('mainDownload');
-          if (dl) dl.href = d.url;
+          // dlPrimary is the Lanzou entry now (handled by the data-lanzou script above)
           if (main) main.href = d.url;
         }
       })

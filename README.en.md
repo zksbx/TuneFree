@@ -85,7 +85,7 @@ Your antivirus will still complain, and that is expected: TuneFree injects code 
 - 🔔 Tray mode: closing the window keeps a conversion running in the background, with a notification when it is done
 - 🎨 Light / dark built in, plus up to three custom colour schemes; UI and lyric font sizes are adjustable
 - ⚡ Multi-threaded encoding + resume: an interrupted run skips what is already done
-- 🔄 Update check with in-place upgrade that keeps your colours, font sizes and options; downloads come from GitHub, so use an [accelerator](https://steampp.net/) first if it is slow
+- 🔄 Update check with in-place upgrade that keeps your colours, font sizes and options; downloads lead with Lanzou (direct in mainland China), GitHub as the mirror
 - 📖 Help works offline: Help and Support fall back to the bundled guide when there is no network
 - 🔒 Offline: apart from the update check it contacts no server at all
 
