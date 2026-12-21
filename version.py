@@ -38,6 +38,7 @@ SITE_PAGE = SITE_PRIMARY.rstrip("/") + "/tunefree.html"
 # 「查看更新」按钮跳转的地址，想改蓝奏云就填蓝奏云链接
 DOWNLOAD_URL = SITE_PAGE + "#download"
 
-# 蓝奏云（官网与更新弹窗的备用下载）。分享的是文件夹，里面放各版本的安装包。
-LANZOU_URL = "https://wwbtj.lanzouc.com/b01d7csi8j"
-LANZOU_PWD = "0211"
+# 蓝奏云（官网与更新弹窗的备用下载）。分享的是「最新版」固定文件夹，发新包不用改这里。
+# 历史版本目录是 https://wwbtj.lanzoup.com/s/TuneFree-history
+LANZOU_URL = "https://wwbtj.lanzoup.com/TuneFree-new"
+LANZOU_PWD = ""   # 分享不设提取码就留空（旧值是 0211，已废弃）

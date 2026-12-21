@@ -93,11 +93,6 @@
     z-index:99;max-width:min(90vw,420px);text-align:center;
   }
   .toast.on{opacity:1;transform:translate(-50%,0)}
-  .pwd-pill{
-    display:inline-block;margin-left:6px;padding:1px 7px;border-radius:6px;
-    background:var(--bg-2);border:1px solid var(--line);font-family:ui-monospace,Consolas,monospace;
-    font-size:.85em;color:var(--text-1);letter-spacing:.04em;
-  }
   .btn{
     display:inline-flex;align-items:center;gap:8px;padding:13px 24px;border-radius:12px;font-weight:600;
     font-size:.98rem;border:1px solid transparent;transition:transform .12s ease, box-shadow .12s ease;cursor:pointer;
@@ -250,7 +245,7 @@
       <a class="btn btn-primary" id="mainLanzou" data-lanzou href="#download" title="蓝奏云直连，免登录">☁ 从蓝奏云下载</a>
       <a class="btn btn-ghost" id="mainDownload" href="https://github.com/zksbx/TuneFree/releases/latest" target="_blank" rel="noopener">GitHub 下载</a>
     </div>
-    <p class="cta-hint">推荐通道是<b>蓝奏云</b>：国内直连、不用登录、不用注册。提取码 <span class="pwd-pill">0211</span>，点按钮会自动复制。</p>
+    <p class="cta-hint">推荐通道是<b>蓝奏云</b>：国内直连、不用登录、不用注册，点按钮直接进下载页。</p>
     <p class="meta">
       <span id="verText">最新版本 v3.2.0</span>
     </p>
@@ -342,7 +337,7 @@
       </div>
       <div class="dl-side">
         <div class="mirror">
-          <div><b>蓝奏云</b><small>国内直连，免登录下载 · 提取码 <span id="dlPwdText">—</span></small></div>
+          <div><b>蓝奏云</b><small>国内直连，免登录下载</small></div>
           <a id="dlLanzou" data-lanzou href="#download">前往 →</a>
         </div>
         <div class="mirror">
@@ -355,7 +350,7 @@
         </div>
         <div class="mirror">
           <div><b>历史版本</b><small>3.2.0 起各版本安装包都在蓝奏云文件夹里</small></div>
-          <a data-lanzou href="#download">打开 →</a>
+          <a href="https://wwbtj.lanzoup.com/s/TuneFree-history" target="_blank" rel="noopener">打开 →</a>
         </div>
         <div class="mirror">
           <div><b>macOS 版</b><small>由 Dora-z 独立开发维护，非本仓库代码</small></div>
@@ -393,7 +388,7 @@
     <figure class="proof">
       <div>
         <h3>令人心安的下载使用量</h3>
-        <p>上一版 <b>v2.0.0</b> 于 <b>2026-06-30</b> 发布，到 <b>2026-10-31</b> 已被下载 <b>3660 次</b>。
+        <p>版本 <b>v2.0.0</b> 于 <b>2026-06-30</b> 发布，到 <b>2026-10-31</b> 已被下载 <b>3660 次</b>。
            数字是蓝奏云后台自己统计的，作者改不了。</p>
         <p>几千个人装过、用过的工具，真有问题是藏不住的。</p>
       </div>
@@ -679,58 +674,13 @@
     try { localStorage.setItem('tf-theme', next); } catch (e) {}
   });
 
-  // ===== 发版时只改这两行：蓝奏云分享链接 + 提取码 =====
+  // ===== 发版时只改这一行：蓝奏云分享链接（最新版固定目录，发新包不用改） =====
   // 例：var LANZOU_URL = 'https://wwxx.lanzoum.com/ixxxxxxx';
-  var LANZOU_URL = 'https://wwbtj.lanzouc.com/b01d7csi8j';
-  var LANZOU_PWD = '0211';   // 没设密码就留空 ''
-
-  var toastEl = document.createElement('div');
-  toastEl.className = 'toast';
-  document.body.appendChild(toastEl);
-  var toastTimer = null;
-  function toast(msg) {
-    toastEl.innerHTML = msg;
-    toastEl.classList.add('on');
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { toastEl.classList.remove('on'); }, 4200);
-  }
-
-  function copyText(text) {
-    return new Promise(function (resolve) {
-      var settled = false;
-      function done(ok) { if (!settled) { settled = true; resolve(ok); } }
-      function legacy() {
-        if (settled) return;
-        try {
-          var ta = document.createElement('textarea');
-          ta.value = text;
-          ta.setAttribute('readonly', '');
-          ta.style.cssText = 'position:fixed;top:-1000px;opacity:0';
-          document.body.appendChild(ta);
-          ta.select();
-          ta.setSelectionRange(0, text.length);
-          var ok = document.execCommand('copy');
-          document.body.removeChild(ta);
-          done(ok);
-        } catch (e) { done(false); }
-      }
-      if (navigator.clipboard && window.isSecureContext) {
-        try {
-          navigator.clipboard.writeText(text)
-            .then(function () { done(true); }, legacy);
-          // 有些浏览器在不给权限时既不 resolve 也不 reject，兜底走老办法
-          setTimeout(legacy, 700);
-          return;
-        } catch (e) { legacy(); return; }
-      }
-      legacy();
-    });
-  }
+  var LANZOU_URL = 'https://wwbtj.lanzoup.com/TuneFree-new';
+  var LANZOU_PWD = '';   // 分享没有密码就留空
 
   var lanzouTarget = LANZOU_URL || '#download';
   var lanzouLinks = document.querySelectorAll('[data-lanzou]');
-  var pwdText = document.getElementById('dlPwdText');
-  if (pwdText) pwdText.textContent = LANZOU_PWD || '无';
 
   for (var k = 0; k < lanzouLinks.length; k++) {
     lanzouLinks[k].setAttribute('href', lanzouTarget);
@@ -738,27 +688,7 @@
       lanzouLinks[k].setAttribute('target', '_blank');
       lanzouLinks[k].setAttribute('rel', 'noopener');
     }
-    if (LANZOU_URL && LANZOU_PWD) {
-      // 蓝奏云不支持把密码写进链接，只能复制到剪贴板让用户粘一下
-      lanzouLinks[k].addEventListener('click', function (e) {
-        e.preventDefault();
-        // 先在当前标签复制（此时页面还有焦点），复制完再开新窗口。
-        // 反过来的话新标签会抢走焦点，clipboard 会报 "document is not focused"。
-        toast('提取码 <b>' + LANZOU_PWD + '</b> 正在复制…');
-        copyText(LANZOU_PWD).then(function (ok) {
-          toast(ok
-            ? '提取码 <b>' + LANZOU_PWD + '</b> 已复制，粘贴一下即可'
-            : '提取码是 <b>' + LANZOU_PWD + '</b>，请手动输入');
-          // 不能带 noopener：那样 window.open 永远返回 null，就没法判断是否被拦截
-          var win = window.open(LANZOU_URL, '_blank');
-          if (win) {
-            try { win.opener = null; } catch (err) {}
-          } else {
-            toast('浏览器拦截了新窗口，请允许弹窗后再点一次');
-          }
-        });
-      });
-    }
+    // 分享不设密码时直接新开标签打开（target=_blank 已在上面设好）
   }
   if (!LANZOU_URL) {
     var hint = document.querySelector('.cta-hint');

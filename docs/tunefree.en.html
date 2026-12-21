@@ -93,11 +93,6 @@
     z-index:99;max-width:min(90vw,420px);text-align:center;
   }
   .toast.on{opacity:1;transform:translate(-50%,0)}
-  .pwd-pill{
-    display:inline-block;margin-left:6px;padding:1px 7px;border-radius:6px;
-    background:var(--bg-2);border:1px solid var(--line);font-family:ui-monospace,Consolas,monospace;
-    font-size:.85em;color:var(--text-1);letter-spacing:.04em;
-  }
   .btn{
     display:inline-flex;align-items:center;gap:8px;padding:13px 24px;border-radius:12px;font-weight:600;
     font-size:.98rem;border:1px solid transparent;transition:transform .12s ease, box-shadow .12s ease;cursor:pointer;
@@ -250,7 +245,7 @@
       <a class="btn btn-primary" id="mainLanzou" data-lanzou href="#download" title="Lanzou — direct in mainland China, no login">☁ Download from Lanzou</a>
       <a class="btn btn-ghost" id="mainDownload" href="https://github.com/zksbx/TuneFree/releases/latest" target="_blank" rel="noopener">Download from GitHub</a>
     </div>
-    <p class="cta-hint">The recommended channel is <b>Lanzou</b> — direct in mainland China, no login, no sign-up. Access code <span class="pwd-pill">0211</span> is copied for you when you click.</p>
+    <p class="cta-hint">The recommended channel is <b>Lanzou</b> — direct in mainland China, no login, no sign-up. One click takes you straight to the download page.</p>
     <p class="meta">
       <span id="verText">Latest v3.2.0</span>
     </p>
@@ -343,7 +338,7 @@
       </div>
       <div class="dl-side">
         <div class="mirror">
-          <div><b>Lanzou</b><small>Direct link for mainland China, no login · access code <span id="dlPwdText">—</span></small></div>
+          <div><b>Lanzou</b><small>Direct link for mainland China, no login</small></div>
           <a id="dlLanzou" data-lanzou href="#download">Go →</a>
         </div>
         <div class="mirror">
@@ -356,7 +351,7 @@
         </div>
         <div class="mirror">
           <div><b>Previous versions</b><small>Every build since 3.2.0 lives in the Lanzou folder</small></div>
-          <a data-lanzou href="#download">Open →</a>
+          <a href="https://wwbtj.lanzoup.com/s/TuneFree-history" target="_blank" rel="noopener">Open →</a>
         </div>
         <div class="mirror">
           <div><b>macOS version</b><small>Built independently by Dora-z — not this repo's code</small></div>
@@ -394,7 +389,7 @@
     <figure class="proof">
       <div>
         <h3>A download count you can check</h3>
-        <p>The previous release <b>v2.0.0</b> shipped on <b>2026-06-30</b> and had been downloaded
+        <p>Version <b>v2.0.0</b> shipped on <b>2026-06-30</b> and had been downloaded
            <b>3,660 times</b> by <b>2026-10-31</b>. That figure comes from Lanzou's own backend — the author cannot edit it.</p>
         <p>Thousands of people have installed and used this tool. Something genuinely malicious would not stay quiet.</p>
       </div>
@@ -680,58 +675,13 @@
     try { localStorage.setItem('tf-theme', next); } catch (e) {}
   });
 
-  // ===== on each release only these two lines change: Lanzou link + access code =====
+  // ===== on each release only this line changes: Lanzou link (fixed latest-version folder) =====
   // e.g. var LANZOU_URL = 'https://wwxx.lanzoum.com/ixxxxxxx';
-  var LANZOU_URL = 'https://wwbtj.lanzouc.com/b01d7csi8j';
-  var LANZOU_PWD = '0211';   // leave empty '' when the share has no password
-
-  var toastEl = document.createElement('div');
-  toastEl.className = 'toast';
-  document.body.appendChild(toastEl);
-  var toastTimer = null;
-  function toast(msg) {
-    toastEl.innerHTML = msg;
-    toastEl.classList.add('on');
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { toastEl.classList.remove('on'); }, 4200);
-  }
-
-  function copyText(text) {
-    return new Promise(function (resolve) {
-      var settled = false;
-      function done(ok) { if (!settled) { settled = true; resolve(ok); } }
-      function legacy() {
-        if (settled) return;
-        try {
-          var ta = document.createElement('textarea');
-          ta.value = text;
-          ta.setAttribute('readonly', '');
-          ta.style.cssText = 'position:fixed;top:-1000px;opacity:0';
-          document.body.appendChild(ta);
-          ta.select();
-          ta.setSelectionRange(0, text.length);
-          var ok = document.execCommand('copy');
-          document.body.removeChild(ta);
-          done(ok);
-        } catch (e) { done(false); }
-      }
-      if (navigator.clipboard && window.isSecureContext) {
-        try {
-          navigator.clipboard.writeText(text)
-            .then(function () { done(true); }, legacy);
-          // some browsers neither resolve nor reject without permission, so fall back
-          setTimeout(legacy, 700);
-          return;
-        } catch (e) { legacy(); return; }
-      }
-      legacy();
-    });
-  }
+  var LANZOU_URL = 'https://wwbtj.lanzoup.com/TuneFree-new';
+  var LANZOU_PWD = '';   // leave empty when the share has no password
 
   var lanzouTarget = LANZOU_URL || '#download';
   var lanzouLinks = document.querySelectorAll('[data-lanzou]');
-  var pwdText = document.getElementById('dlPwdText');
-  if (pwdText) pwdText.textContent = LANZOU_PWD || 'none';
 
   for (var k = 0; k < lanzouLinks.length; k++) {
     lanzouLinks[k].setAttribute('href', lanzouTarget);
@@ -739,27 +689,7 @@
       lanzouLinks[k].setAttribute('target', '_blank');
       lanzouLinks[k].setAttribute('rel', 'noopener');
     }
-    if (LANZOU_URL && LANZOU_PWD) {
-      // Lanzou doesn't accept the password in the URL, so copy it and let the user paste
-      lanzouLinks[k].addEventListener('click', function (e) {
-        e.preventDefault();
-        // copy while this tab still has focus, then open the new tab.
-        // the other way round the new tab steals focus and clipboard throws "document is not focused".
-        toast('Copying access code <b>' + LANZOU_PWD + '</b>…');
-        copyText(LANZOU_PWD).then(function (ok) {
-          toast(ok
-            ? 'Access code <b>' + LANZOU_PWD + '</b> copied — just paste it'
-            : 'The access code is <b>' + LANZOU_PWD + '</b> — please type it in');
-          // no noopener here: it makes window.open return null, so a blocked popup looks the same as success
-          var win = window.open(LANZOU_URL, '_blank');
-          if (win) {
-            try { win.opener = null; } catch (err) {}
-          } else {
-            toast('The browser blocked the new tab — allow pop-ups and click again');
-          }
-        });
-      });
-    }
+    // no access code on the share: target=_blank (set above) opens it directly
   }
   if (!LANZOU_URL) {
     var hint = document.querySelector('.cta-hint');

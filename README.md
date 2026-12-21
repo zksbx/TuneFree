@@ -3,7 +3,7 @@
 **把 QQ音乐下载的加密歌曲（`.mflac` / `.mgg`）一键变成任何播放器都能放的 `MP3` 或 `FLAC`。**
 
 [![Release](https://img.shields.io/github/v/release/zksbx/TuneFree?color=2ea043&label=release)](https://github.com/zksbx/TuneFree/releases/latest)
-[![Downloads](https://img.shields.io/badge/downloads-3.6k%2B-3b82f6)](https://wwbtj.lanzouc.com/b01d7csi8j)
+[![Downloads](https://img.shields.io/badge/downloads-3.6k%2B-3b82f6)](https://wwbtj.lanzoup.com/TuneFree-new)
 [![Stars](https://img.shields.io/github/stars/zksbx/TuneFree?color=e3b341)](https://github.com/zksbx/TuneFree/stargazers)
 [![License](https://img.shields.io/github/license/zksbx/TuneFree?color=8957e5)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-6e7781)](#系统要求)
@@ -12,7 +12,7 @@
 
 不需要会员，不需要上传，全程在你自己的电脑上完成。
 
-[⬇️ 下载最新版](https://github.com/zksbx/TuneFree/releases/latest) · [🌐 官网与使用帮助](https://zksbx.github.io/TuneFree/) · [☁️ 蓝奏云备用下载](https://wwbtj.lanzouc.com/b01d7csi8j)（提取码 `0211`）· 💬 `QQ` 群：1067975918 · [English](README.en.md)
+[⬇️ 下载最新版](https://github.com/zksbx/TuneFree/releases/latest) · [🌐 官网与使用帮助](https://zksbx.github.io/TuneFree/) · [☁️ 蓝奏云下载](https://wwbtj.lanzoup.com/TuneFree-new) · 💬 `QQ` 群：1067975918 · [English](README.en.md)
 
 > 🍎 **macOS 版**：由 [Dora-z](https://github.com/Dora-z/TuneFree_Mac) **独立开发维护**（不是本仓库的代码，也不是本项目的移植）。
 > 它走的是另一条路——不注入进程，在本机复现解密算法、读取本机 QQ音乐的登录态取密钥。
@@ -59,7 +59,7 @@
 
 ## 是不是病毒？先看这个
 
-上一版 **v2.0.0** 于 **2026-06-30** 发布，到 **2026-10-31** 在蓝奏云上被下载了 **3660 次**（数字由蓝奏云后台统计，作者改不了）。几千个人装过、用过的工具，真有问题是藏不住的。
+版本 **v2.0.0** 于 **2026-06-30** 发布，到 **2026-10-31** 在蓝奏云上被下载了 **3660 次**（数字由蓝奏云后台统计，作者改不了）。几千个人装过、用过的工具，真有问题是藏不住的。
 
 <p align="center">
   <a href="docs/downloads.png"><img src="docs/downloads.png" alt="蓝奏云后台截图（2026-10-31）：TuneFree-2.0.0.exe 下载量 3660" width="760"></a>

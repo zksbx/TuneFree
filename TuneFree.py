@@ -7958,8 +7958,7 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
             lay.addWidget(body)
 
         hint = QLabel(
-            '自动更新从 GitHub 下载；打不开 GitHub 时可以点下面的「蓝奏云下载」手动装'
-            '（提取码 %s，点按钮会自动复制）。' % LANZOU_PWD
+            '自动更新从 GitHub 下载；打不开 GitHub 时可以点下面的「蓝奏云下载」手动装。'
         )
         hint.setObjectName("metaText")
         hint.setTextFormat(Qt.RichText)
@@ -8028,15 +8027,18 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
             self._update_dlg.accept()
 
     def _open_lanzou(self):
-        """备用下载：打开蓝奏云，提取码直接放进剪贴板。"""
+        """备用下载：打开蓝奏云最新版目录（分享有密码时才复制提取码）。"""
         if not LANZOU_URL:
             return
         webbrowser.open(LANZOU_URL)
-        try:
-            QApplication.clipboard().setText(LANZOU_PWD)
-        except Exception:
-            pass
-        self.notify("已打开蓝奏云，提取码 %s 已复制" % LANZOU_PWD)
+        if LANZOU_PWD:
+            try:
+                QApplication.clipboard().setText(LANZOU_PWD)
+            except Exception:
+                pass
+            self.notify("已打开蓝奏云，提取码 %s 已复制" % LANZOU_PWD)
+        else:
+            self.notify("已打开蓝奏云下载页")
 
     def start_self_update(self):
         """点「立即更新」：转换先停干净，再后台下包、解压、写覆盖脚本。"""
