@@ -12,6 +12,11 @@ import subprocess
 import zipfile
 import threading
 import urllib.request
+import urllib.parse
+import urllib.error
+import http.cookiejar
+import gzip
+import io
 import webbrowser
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -370,6 +375,160 @@ def can_self_update():
     return bool(getattr(sys, "frozen", False)) and os.name == "nt"
 
 
+# -------------------- 蓝奏云（自动更新优先走这里） --------------------
+_LANZOU_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+              "(KHTML, like Gecko) Chrome/126.0 Safari/537.36")
+_LANZOU_ACW_POS = [0x0f, 0x23, 0x1d, 0x18, 0x21, 0x10, 0x1, 0x26, 0xa, 0x9, 0x13, 0x1f,
+                   0x28, 0x1b, 0x16, 0x17, 0x19, 0xd, 0x6, 0xb, 0x27, 0x12, 0x14, 0x8,
+                   0xe, 0x15, 0x20, 0x1a, 0x2, 0x1e, 0x7, 0x4, 0x11, 0x5, 0x3, 0x1c,
+                   0x22, 0x25, 0xc, 0x24]
+_LANZOU_ACW_KEY = "3000176000856006061501533003690027800375"
+
+
+def _lanzou_acw_cookie(arg1):
+    """阿里云 ESA 的 acw_sc__v2：arg1 按固定位置重排后与 key 逐字节异或。"""
+    q = [""] * len(_LANZOU_ACW_POS)
+    for x, y in enumerate(str(arg1)):
+        for z, pos in enumerate(_LANZOU_ACW_POS):
+            if pos == x + 1:
+                q[z] = y
+                break
+    u = "".join(q)
+    if len(u) < 2:
+        return ""
+    return "".join("%02x" % (int(u[i:i + 2], 16) ^ int(_LANZOU_ACW_KEY[i:i + 2], 16))
+                   for i in range(0, len(u) - len(u) % 2, 2))
+
+
+def fetch_lanzou_zip(version, timeout=15.0):
+    """从蓝奏云最新版分享页解析出本版本 zip 的真直链。
+
+    返回 {"url": 真直链, "referer": 调直链用的 fake 页}；分享页里文件名
+    不是 TuneFree-v<version>-win64.zip、或任何一步没走通时返回空字符串。
+    """
+    if not LANZOU_URL:
+        return ""
+    want = "TuneFree-v%s-win64.zip" % str(version).lstrip("vV")
+    base = LANZOU_URL.split("/", 3)
+    site = "/".join(base[:3]) if len(base) >= 3 else LANZOU_URL.rstrip("/")
+    jar = http.cookiejar.CookieJar()
+
+    class _NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            return None
+
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+    no_redirect = urllib.request.build_opener(
+        urllib.request.HTTPCookieProcessor(jar), _NoRedirect())
+
+    def _req(url, referer="", data=None, follow=True):
+        headers = {"User-Agent": _LANZOU_UA}
+        if referer:
+            headers["Referer"] = referer
+        if data is not None:
+            headers["X-Requested-With"] = "XMLHttpRequest"
+            headers["Content-Type"] = "application/x-www-form-urlencoded"
+            data = urllib.parse.urlencode(data).encode("utf-8")
+        req = urllib.request.Request(url, data=data, headers=headers)
+        op = opener if follow else no_redirect
+        try:
+            with op.open(req, timeout=timeout) as resp:
+                return resp.status, resp.read(), dict(resp.headers)
+        except urllib.error.HTTPError as e:
+            return e.code, e.read(), dict(e.headers)
+
+    def _text(raw, headers):
+        if raw[:2] == b"\x1f\x8b" and (headers.get("Content-Encoding") or "").lower() == "gzip":
+            raw = gzip.GzipFile(fileobj=io.BytesIO(raw)).read()
+        return raw.decode("utf-8", "replace")
+
+    def _loc(headers):
+        for k, v in headers.items():
+            if k.lower() == "location":
+                return v
+        return ""
+
+    try:
+        _, raw, hdrs = _req(LANZOU_URL)
+        page = _text(raw, hdrs)
+        if want.lower() not in page.lower():
+            logging.info("蓝奏云分享页里没有 %s，交给 GitHub", want)
+            return ""
+        m = re.search(r'src="(/fn\?[^"]+)"', page)
+        if not m:
+            return ""
+        _, raw, hdrs = _req(site + m.group(1), referer=LANZOU_URL)
+        fn_html = _text(raw, hdrs)
+        m_sign = re.search(r"var\s+wp_sign\s*=\s*'([^']*)'", fn_html)
+        m_ajax = re.search(r"var\s+ajaxdata\s*=\s*'([^']*)'", fn_html)
+        m_fid = re.search(r"ajaxfiles\.php\?file=(\d+)", fn_html)
+        if not (m_sign and m_ajax and m_fid):
+            return ""
+        _, raw, hdrs = _req(
+            site + "/ajaxfiles.php?file=" + m_fid.group(1), referer=LANZOU_URL,
+            data={"action": "downprocess", "websignkey": m_ajax.group(1),
+                  "signs": m_ajax.group(1), "sign": m_sign.group(1),
+                  "websign": "", "kd": "1", "ves": "1"})
+        info = json.loads(_text(raw, hdrs))
+        if str(info.get("zt")) != "1" or not info.get("url"):
+            return ""
+        dom = str(info.get("dom") or site).rstrip("/")
+        fake = dom + "/file/" + str(info.get("url"))
+
+        def _hit():
+            status, raw, hdrs = _req(fake, referer=LANZOU_URL, follow=False)
+            return status, hdrs, raw
+
+        status, hdrs, raw = _hit()
+        loc = _loc(hdrs)
+        if loc:
+            return {"url": loc, "referer": fake}
+        txt = _text(raw, hdrs)
+        if "arg1=" in txt and "acw_sc__v2" in txt:
+            m = re.search(r"arg1='([0-9A-Fa-f]+)'", txt)
+            if not m:
+                return ""
+            ck = _lanzou_acw_cookie(m.group(1))
+            if not ck:
+                return ""
+            host = urllib.parse.urlparse(fake).hostname or ".lanrar.com"
+            try:
+                jar.set_cookie(http.cookiejar.Cookie(
+                    0, "acw_sc__v2", ck, None, False, host, True, False, "/",
+                    True, False, None, True, None, None, {}))
+            except Exception:
+                pass
+            status, hdrs, raw = _hit()
+            loc = _loc(hdrs)
+            if loc:
+                return {"url": loc, "referer": fake}
+            txt = _text(raw, hdrs)
+        if "网络异常" in txt:
+            m_file = re.search(r"'file'\s*:\s*'([^']+)'", txt)
+            m_sign = re.search(r"'sign'\s*:\s*'([^']+)'", txt)
+            if not (m_file and m_sign):
+                return ""
+            time.sleep(2)  # 蓝奏云要求等 2 秒，否则返回 ?SignError
+            check_api = fake.split("/file/")[0] + "/file/ajax.php"
+            _, raw, hdrs = _req(check_api, referer=fake,
+                                data={"file": m_file.group(1), "el": "2", "sign": m_sign.group(1)},
+                                follow=False)
+            try:
+                j = json.loads(_text(raw, hdrs))
+            except Exception:
+                return ""
+            direct = str(j.get("url") or "")
+            if not direct or "SignError" in direct:
+                return ""
+            if direct.startswith("/"):
+                direct = fake.split("/file/")[0] + direct
+            return {"url": direct, "referer": fake}
+        return ""
+    except Exception:
+        logging.info("蓝奏云解析更新包失败", exc_info=True)
+        return ""
+
+
 def fetch_release_zip(version, timeout=6.0):
     """找指定版本的 zip 包地址：GitHub Releases 的 assets 里挑第一个 .zip。"""
     try:
@@ -386,9 +545,13 @@ def fetch_release_zip(version, timeout=6.0):
     return ""
 
 
-def download_file(url, target, on_progress=None, cancel=None, timeout=30):
+def download_file(url, target, on_progress=None, cancel=None, timeout=30,
+                  referer="", user_agent=""):
     """流式下载，边下边报进度；返回 True 表示拿到了完整文件。"""
-    req = urllib.request.Request(url, headers={"User-Agent": "TuneFree/" + VERSION})
+    headers = {"User-Agent": user_agent or ("TuneFree/" + VERSION)}
+    if referer:
+        headers["Referer"] = referer
+    req = urllib.request.Request(url, headers=headers)
     done = 0
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -480,24 +643,61 @@ class UpdateDownloader(QObject):
     def start(self):
         threading.Thread(target=self._run, daemon=True).start()
 
-    def _run(self):
-        self.stage.emit("正在查找更新包…")
-        zip_url = fetch_release_zip(self.version)
-        if not zip_url:
-            self.finished.emit(False, "找不到安装包地址，可能是网络被挡住了")
-            return
-        self.stage.emit("正在下载…")
+    def _try_download(self, url, label, referer="", user_agent=""):
+        """下载一个地址（先清掉上次的半成品），再确认拿到的是 zip。"""
+        try:
+            if os.path.exists(self.zip_path):
+                os.remove(self.zip_path)
+        except OSError:
+            pass
+        self.stage.emit("正在从%s下载…" % label)
         ok = download_file(
-            zip_url, self.zip_path,
+            url, self.zip_path,
             on_progress=lambda done, total: self.progress.emit(done, total),
             cancel=lambda: self._cancel,
-            timeout=45,
+            timeout=45, referer=referer, user_agent=user_agent,
         )
+        if ok:
+            try:
+                with open(self.zip_path, "rb") as fh:
+                    ok = fh.read(2) == b"PK"
+            except OSError:
+                ok = False
+        return ok
+
+    def _run(self):
+        self.stage.emit("正在查找更新包…")
+        ok = False
+        had_link = False
+        try:
+            link = fetch_lanzou_zip(self.version)
+        except Exception:
+            link = ""
+        if link:
+            had_link = True
+            ok = self._try_download(link["url"], "蓝奏云",
+                                    referer=link.get("referer", ""),
+                                    user_agent=_LANZOU_UA)
         if self._cancel:
             self.finished.emit(False, "已取消")
             return
         if not ok:
-            self.finished.emit(False, "下载失败，检查网络后再试一次")
+            # 蓝奏云没解析到或下载失败，回退 GitHub Releases
+            try:
+                zip_url = fetch_release_zip(self.version)
+            except Exception:
+                zip_url = ""
+            if zip_url:
+                had_link = True
+                ok = self._try_download(zip_url, "GitHub")
+            if self._cancel:
+                self.finished.emit(False, "已取消")
+                return
+        if not ok:
+            if had_link:
+                self.finished.emit(False, "下载失败，检查网络后再试一次")
+            else:
+                self.finished.emit(False, "找不到安装包地址，可能是网络被挡住了")
             return
         self.stage.emit("正在解压…")
         try:
@@ -8482,7 +8682,7 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
             lay.addWidget(body)
 
         hint = QLabel(
-            '自动更新从 GitHub 下载；打不开 GitHub 时可以点下面的「蓝奏云下载」手动装。'
+            '自动更新优先从蓝奏云下载，蓝奏云不可用时自动改用 GitHub。也可以点下面的「蓝奏云下载」手动安装。'
         )
         hint.setObjectName("metaText")
         hint.setTextFormat(Qt.RichText)
