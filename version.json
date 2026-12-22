@@ -1,5 +1,5 @@
 {
-  "version": "3.2.0",
+  "version": "3.2.1",
   "url": "https://github.com/zksbx/TuneFree/releases/latest",
-  "notes": "沉浸页歌词支持逐字扫过，设置里可切换；更新弹窗展示完整更新内容；下载优先蓝奏云"
+  "notes": "逐字歌词可一键获取并缓存，扫过更平滑；修复扫描到第 60 首附近卡顿；更新缓存只留最近两个版本"
 }

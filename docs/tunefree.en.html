@@ -247,7 +247,7 @@
     </div>
     <p class="cta-hint">The recommended channel is <b>Lanzou</b> — direct in mainland China, no login, no sign-up. One click takes you straight to the download page.</p>
     <p class="meta">
-      <span id="verText">Latest v3.2.0</span>
+<span id="verText">Latest v3.2.1</span>
     </p>
   </div>
 </header>
@@ -320,16 +320,16 @@
     <p class="sub">Lanzou is recommended — direct in mainland China, no login. GitHub is the mirror; same build.</p>
     <div class="dl">
       <div class="dl-main">
-        <div class="ver"><b id="verNum">v3.2.0</b><span class="badge">Latest</span></div>
+<div class="ver"><b id="verNum">v3.2.1</b><span class="badge">Latest</span></div>
         <div class="filesize" id="sizeText">Windows 10 / 11 64-bit · Portable · Unzip and run · 73.2 MB download</div>
         <a class="btn btn-primary" id="dlPrimary" data-lanzou href="#download">☁ Download from Lanzou</a>
         <a class="btn btn-ghost" href="https://github.com/zksbx/TuneFree/releases/latest" target="_blank" rel="noopener">Download from GitHub</a>
-        <ul class="changelog">
-          <li>The immersive player can now "sweep" lyrics word by word: the current line fills with the accent colour as playback advances, and Settings lets you switch back to plain line highlighting</li>
-          <li>Custom colour schemes gained two more slots — "lyric · sung" and "lyric · unsung" — that can be tuned separately; built-in schemes keep their look</li>
-          <li>The update dialog now shows the full release notes: headings, lists, bold text, code and links render as Markdown, and long notes scroll inside the dialog</li>
-          <li>Lanzou first for downloads: the site and the update dialog both lead with the Lanzou entry, GitHub stays as the mirror, and a failed auto-update points you at the Lanzou download</li>
-          <li>The accelerator hint in the update dialog was replaced with a plain explanation of the two download channels</li>
+<ul class="changelog">
+<li>One-click word-by-word lyrics with caching: Settings → Behaviour → Word-by-word lyrics → "Fetch word-by-word lyrics" saves matched QRC lyrics for your library into the global cache; missing ones are filled in automatically during playback</li>
+<li>Smoother word-by-word sweep on the immersive page: advances smoothly with playback instead of stepping; the lyric delay control and sweep cursor are gone, and the current line gets its accent colour back in line mode</li>
+<li>Fixes the freeze around the 60th song during startup scanning: after the QQ Music connection succeeds, the whole folder is no longer re-scanned synchronously on the main thread</li>
+<li>Scanning large folders throttles UI refreshes by time and counts each category once; local update cache keeps only the latest two versions and prunes older packages</li>
+<li>Word-by-word lyric cache now lives in the unified cache folder, and Settings shows "x / y songs in this library have word-by-word lyrics · z songs cached" with a clear button</li>
         </ul>
         <p class="meta" style="text-align:left;margin-top:14px">
           Older builds are listed under "Previous versions" below; the Lanzou folder holds every release, pick by version name.
@@ -362,8 +362,9 @@
 
     <details style="margin:26px 0 0">
       <summary style="cursor:pointer;font-weight:600;margin-bottom:10px">Previous versions</summary>
-      <ul class="changelog">
-        <li><b>v3.1.7</b> · 2026-12-20 · songs without an ekey are no longer saved as unplayable "fake FLAC" files, and the message explains the fix</li>
+<ul class="changelog">
+<li><b>v3.2.0</b> · 2026-12-22 · word-by-word lyric sweep on the immersive page, full Markdown release notes in the update dialog, Lanzou-first downloads</li>
+<li><b>v3.1.7</b> · 2026-12-20 · songs without an ekey are no longer saved as unplayable "fake FLAC" files, and the message explains the fix</li>
         <li><b>v3.1.6</b> · 2026-12-19 · a batch of decryption and conversion stability fixes</li>
         <li><b>v3.1.5</b> · 2026-12-13 · customisable output folder (defaults to the <code>output</code> folder next to your songs; older behaviour is kept)</li>
         <li><b>v3.1.4</b> · 2026-12-11 · plain mp3 / flac / ogg playback, separate OGG and FLAC to MP3 conversion, faster start on large folders</li>

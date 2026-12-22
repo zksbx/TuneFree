@@ -14,7 +14,7 @@ import threading
 import urllib.request
 import webbrowser
 from pathlib import Path
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from PySide6.QtCore import *
 from PySide6.QtWidgets import *
 from PySide6.QtGui import *
@@ -67,6 +67,7 @@ import metainfo
 import tempfile
 
 import lyrics
+import qrc_lyric
 import main
 from player import Player
 import scanner
@@ -84,7 +85,7 @@ try:  # 版本号统一放在 version.py，老版本打包里没有这个文件�
         SITE_URL, SITE_PRIMARY, SITE_PAGE, LANZOU_URL, LANZOU_PWD,
     )
 except Exception:  # pragma: no cover
-    VERSION = "3.2.0"
+    VERSION = "3.2.1"
     DOWNLOAD_URL = ""
     LANZOU_URL = ""
     LANZOU_PWD = ""
@@ -1537,6 +1538,48 @@ def dir_size(path):
         return 0
     return total
 
+def _version_key(name):
+    """把文件名/目录名里的版本号数字段抽出来排序用，3.1.10 排在 3.1.9 后面。"""
+    return tuple(int(p) for p in re.findall(r"\d+", name))
+
+
+def prune_update_cache(update_dir, keep=2):
+    """更新缓存只留最新的 keep 个版本（含刚下好的那个），旧包和旧解压目录都删掉。"""
+    try:
+        if not update_dir or not os.path.isdir(update_dir):
+            return 0
+        names = os.listdir(update_dir)
+    except OSError:
+        return 0
+    zips = sorted(
+        (n for n in names
+         if n.lower().startswith("tunefree-") and n.lower().endswith(".zip")),
+        key=_version_key, reverse=True)
+    keep_zips = set(zips[:keep])
+    keep_vers = {os.path.splitext(n)[0][len("TuneFree-"):] for n in keep_zips}
+    removed = 0
+    for n in zips:
+        if n in keep_zips:
+            continue
+        try:
+            os.remove(os.path.join(update_dir, n))
+            removed += 1
+        except OSError:
+            pass
+    for n in names:
+        full = os.path.join(update_dir, n)
+        if not os.path.isdir(full) or n in keep_vers:
+            continue
+        if not re.fullmatch(r"\d+(?:\.\d+)+", n):
+            continue
+        try:
+            shutil.rmtree(full, ignore_errors=True)
+            removed += 1
+        except OSError:
+            pass
+    return removed
+
+
 STATUS_STYLE = {
     "pending": ("chip", "pill_fg"),
     "ready": ("chip", "pill_fg"),
@@ -2802,12 +2845,28 @@ class LyricPanel(QWidget):
         # 逐字扫过：line 只按行切换，karaoke 每 33ms 按播放位置重画当前行
         self.lyric_style = "line"
         self._now_ms = 0
+        # 扫过进度原来每 48ms 才跳一格（播放器 position 的刷新间隔），
+        # 现在改成「收到位置信号时记锚点，之后按墙上时钟外推」，
+        # 这样 33ms 一帧都有新进度，颜色是连续走的。
+        self._anchor_ms = 0.0      # 最近一次 position 信号的时间
+        self._anchor_at = 0.0      # 收到信号时的墙钟
+        self._last_signal_at = 0.0
+        self._playing = False
+        self._smooth_ms = 0.0      # 平滑后的播放位置
+        self._cur_rect = QRectF()  # 当前行的绘制区域，扫过时只刷这块
+        self._bg_cache = None
+        self._bg_key = None
+        self._cover_cache = None
+        self._cover_key = None
         self._tick_timer = QTimer(self)
-        self._tick_timer.setInterval(33)
+        # 只刷当前行之后一帧成本约 0.5ms，可以提到 60fps 让扫过更顺
+        self._tick_timer.setInterval(16)
         self._tick_timer.timeout.connect(self._on_tick)
         self.hide()
         self.lines = []        # [(ms, text)]
         self.trans = []
+        self._tr_map = {}
+        self._qrc_map = {}     # ms -> [[字, 字起始ms, 字时长ms], ...]，本地 QRC 逐字
         self.active = -1
         self.cover = None
         self.title = ""
@@ -2876,6 +2935,13 @@ class LyricPanel(QWidget):
         self.active = -1
         self._pos = 0.0
         self._now_ms = 0
+        self._anchor_ms = 0.0
+        self._anchor_at = 0.0
+        self._last_signal_at = 0.0
+        self._smooth_ms = 0.0
+        self._cur_rect = QRectF()
+        self._cover_cache = None
+        self._cover_key = None
         self.cover = None
         if cover_path and os.path.exists(cover_path):
             pix = QPixmap(cover_path)
@@ -2902,6 +2968,7 @@ class LyricPanel(QWidget):
         self.lines = list(lines or [])
         self.trans = list(tr or [])
         self._tr_map = {}
+        self._qrc_map = {}
         for item in self.trans:
             try:
                 self._tr_map[int(item[0])] = item[1]
@@ -2912,9 +2979,36 @@ class LyricPanel(QWidget):
         self._anim = None
         self._pos = 0.0
         self._now_ms = 0
+        self._anchor_ms = 0.0
+        self._anchor_at = 0.0
+        self._last_signal_at = 0.0
+        self._smooth_ms = 0.0
+        self._cur_rect = QRectF()
         self._fade_in(200)
         self.update()
         self._sync_timer()
+
+    def set_qrc_lines(self, qrc_lines, trans=None):
+        """本地 QRC 逐字歌词：[[行起始ms, 行时长ms, [[字, 字起始ms, 字时长ms], ...]], ...]"""
+        words_map = {}
+        lines = []
+        for item in qrc_lines or []:
+            try:
+                start, words = int(item[0]), item[2]
+            except (TypeError, ValueError, IndexError):
+                continue
+            if not words:
+                continue
+            text = "".join(str(w[0]) for w in words)
+            if not text.strip():
+                continue
+            lines.append((start, text))
+            words_map[start] = words
+        if not lines:
+            self.set_lyrics([], trans)
+            return
+        self.set_lyrics(lines, trans)
+        self._qrc_map = words_map
 
     def current_line(self):
         """当前这句的 (原文, 译文)；没有歌词或还没唱到返回两个空串。"""
@@ -2931,7 +3025,15 @@ class LyricPanel(QWidget):
     def set_position(self, ms):
         if not self.lines:
             return
+        now = time.monotonic()
+        ms = int(ms)
+        self._anchor_ms = float(ms)
+        self._anchor_at = now
+        self._last_signal_at = now
         self._now_ms = int(ms)
+        # 拖进度条 / 切歌这类大跳，平滑器直接对齐，免得颜色慢慢追
+        if abs(self._smooth_ms - float(ms)) > 500.0:
+            self._smooth_ms = float(ms)
         idx = -1
         for i, (at, _text) in enumerate(self.lines):
             if at <= ms:
@@ -2939,7 +3041,8 @@ class LyricPanel(QWidget):
             else:
                 break
         if idx == self.active:
-            if self.lyric_style == "karaoke" and idx >= 0:
+            # 扫过进度交给 _on_tick 外推，这里别再整屏重画
+            if self.lyric_style == "karaoke" and idx >= 0 and not self._tick_timer.isActive():
                 self.update()
             return
         first = self.active < 0
@@ -2962,6 +3065,28 @@ class LyricPanel(QWidget):
             self._animate_pos(target, 200 + int(min(delta, 3.0) * 70))
 
     # ---- 歌词扫动 ----
+    def set_playing(self, playing):
+        """播放/暂停：暂停时冻住扫过，恢复时从锚点继续走。"""
+        playing = bool(playing)
+        if playing and not self._playing:
+            self._anchor_at = time.monotonic()
+        self._playing = playing
+        self._sync_timer()
+
+    def _predicted_ms(self):
+        """按墙上时钟把最近一次位置信号外推到「现在」。"""
+        if not self._playing or not self._anchor_at:
+            return self._anchor_ms
+        return self._anchor_ms + (time.monotonic() - self._anchor_at) * 1000.0
+
+    def _paint_active_line(self):
+        """扫过只需要重画当前行，不碰背景和别的行。"""
+        r = self._cur_rect
+        if r.isNull() or r.width() <= 0:
+            self.update()
+            return
+        self.update(r.adjusted(-6, -6, 6, 6).toRect())
+
     def set_style(self, style):
         self.lyric_style = "karaoke" if style == "karaoke" else "line"
         self.update()
@@ -2969,27 +3094,29 @@ class LyricPanel(QWidget):
 
     def _sync_timer(self):
         style = getattr(self, "lyric_style", "line")
-        want = (style == "karaoke" and self.isVisible() and bool(self.lines))
+        want = (style == "karaoke" and self.isVisible() and bool(self.lines)
+                and self._playing)
         if want and not self._tick_timer.isActive():
             self._tick_timer.start()
         elif not want and self._tick_timer.isActive():
             self._tick_timer.stop()
 
     def _on_tick(self):
-        if self.lyric_style != "karaoke":
+        if self.lyric_style != "karaoke" or not self.lines:
             self._tick_timer.stop()
             return
-        pos = getattr(getattr(self.window(), "player", None), "position", None)
-        try:
-            ms = int(pos()) if callable(pos) else -1
-        except Exception:
-            ms = -1
-        if ms < 0:
-            self._tick_timer.stop()   # 播放器停着，别空转
+        if not self._playing:
             return
-        if ms != self._now_ms:
-            self._now_ms = ms
-            self.update()
+        # 播放器 1.6 秒没发位置信号（暂停 API 报错、卡住）就别再外推
+        if self._last_signal_at and time.monotonic() - self._last_signal_at > 1.6:
+            return
+        target = self._predicted_ms()
+        if abs(target - self._smooth_ms) > 150.0:
+            self._smooth_ms = target
+        else:
+            self._smooth_ms += (target - self._smooth_ms) * 0.55
+        self._now_ms = int(round(self._smooth_ms))
+        self._paint_active_line()
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -3032,6 +3159,43 @@ class LyricPanel(QWidget):
         p.drawText(rect, Qt.AlignLeft | Qt.AlignVCenter, text)
         p.restore()
 
+    def _paint_qrc(self, p, rect, text, alpha, words):
+        """逐字版扫过：每个字按自己的起止时间推进，字内仍然连续扫。"""
+        off = QColor(LYRIC_COLORS.get("off") or "#ffffff")
+        off.setAlphaF(max(0.0, min(1.0, 0.57 * alpha)))
+        p.setPen(off)
+        p.drawText(rect, Qt.AlignLeft | Qt.AlignVCenter, text)
+        if not words:
+            return
+        fm = p.fontMetrics()
+        now = float(self._now_ms)
+        x = 0.0
+        for item in words:
+            try:
+                wt, ws, wd = str(item[0]), float(item[1]), float(item[2])
+            except (TypeError, ValueError, IndexError):
+                continue
+            width = float(fm.horizontalAdvance(wt))
+            if now >= ws + wd:
+                x += width
+            elif now > ws:
+                x += width * (now - ws) / max(1.0, wd)
+                break
+            else:
+                break
+        if x <= 0.5:
+            return
+        total = float(fm.horizontalAdvance(text))
+        if total > 0:
+            x = min(x, max(1.0, total))
+        on = QColor(LYRIC_COLORS.get("on") or "#6aa8ff")
+        on.setAlphaF(max(0.0, min(1.0, alpha)))
+        p.save()
+        p.setClipRect(QRectF(rect.left(), rect.top(), x, rect.height()))
+        p.setPen(on)
+        p.drawText(rect, Qt.AlignLeft | Qt.AlignVCenter, text)
+        p.restore()
+
     # ================= 播放页 =================
 
     def _play_metrics(self):
@@ -3051,7 +3215,32 @@ class LyricPanel(QWidget):
                     top=top, block_h=block_h)
 
     def _paint_backdrop(self, p, rect):
-        """封面放大糊成底，再压一层径向暗角 —— 越靠边越黑，字才压得住。"""
+        """封面放大糊成底，再压一层径向暗角 —— 越靠边越黑，字才压得住。
+
+        底色按「尺寸 + 封面」缓存成 QPixmap：扫过时每帧只 blit 一次，
+        不再重复做两次 SmoothTransformation 缩放和渐变重绘。
+        """
+        dpr = self.devicePixelRatioF()
+        key = (int(rect.width()), int(rect.height()), id(self.cover), round(dpr, 2))
+        pix = getattr(self, "_bg_cache", None)
+        if pix is None or getattr(self, "_bg_key", None) != key:
+            pix = QPixmap(max(1, int(rect.width() * dpr)),
+                          max(1, int(rect.height() * dpr)))
+            pix.setDevicePixelRatio(dpr)
+            pix.fill(QColor("#07070a"))
+            bp = QPainter(pix)
+            try:
+                self._paint_backdrop_raw(bp, QRectF(0, 0, rect.width(), rect.height()))
+            finally:
+                bp.end()
+            self._bg_cache = pix
+            self._bg_key = key
+        p.save()
+        p.drawPixmap(rect.topLeft(), pix)
+        p.restore()
+
+    def _paint_backdrop_raw(self, p, rect):
+        """真正画底：封面放大糊化 + 径向暗角。"""
         p.save()
         p.setRenderHint(QPainter.SmoothPixmapTransform, True)
         p.fillRect(rect, QColor("#07070a"))
@@ -3122,6 +3311,18 @@ class LyricPanel(QWidget):
         p.restore()
         return x
 
+    def _cover_for(self, w, h):
+        """沉浸页大封面按尺寸缓存；扫过每帧重画时不用重新缩放。"""
+        if self.cover is None:
+            return None
+        dpr = self.devicePixelRatioF()
+        key = (int(w), int(h), round(dpr, 2))
+        if self._cover_cache is not None and self._cover_key == key:
+            return self._cover_cache
+        self._cover_cache = cover_pixmap(self.cover, int(w), dpr)
+        self._cover_key = key
+        return self._cover_cache
+
     def _draw_cover(self, p, rect, radius=18):
         p.save()
         p.setRenderHint(QPainter.Antialiasing, True)
@@ -3134,8 +3335,7 @@ class LyricPanel(QWidget):
         path = QPainterPath()
         path.addRoundedRect(rect, radius, radius)
         p.setClipPath(path)
-        pix = cover_pixmap(self.cover, int(rect.width()), self.devicePixelRatioF()) \
-            if self.cover is not None else None
+        pix = self._cover_for(int(rect.width()), int(rect.height()))
         if pix is not None:
             p.drawPixmap(rect.toRect(), pix)
         else:
@@ -3341,7 +3541,11 @@ class LyricPanel(QWidget):
                 if cur:
                     f.setPointSizeF(17.2 * ls)
                     f.setWeight(QFont.Bold)
-                    col = QColor(255, 255, 255, int(252 * alpha))
+                    if self.lyric_style == "karaoke":
+                        col = QColor(255, 255, 255, int(252 * alpha))
+                    else:
+                        col = QColor(LYRIC_COLORS.get("on") or "#6aa8ff")
+                        col.setAlphaF(max(0.0, min(1.0, alpha)))
                 else:
                     f.setPointSizeF(14.2 * ls)
                     f.setWeight(QFont.DemiBold)
@@ -3349,11 +3553,17 @@ class LyricPanel(QWidget):
                 p.setFont(f)
                 p.setPen(col)
                 line_rect = QRectF(rx, y - 34, rw, 40)
+                if cur:
+                    self._cur_rect = QRectF(rx, y - 40, rw, 74)
                 if cur and self.lyric_style == "karaoke":
                     next_ms = None
                     if i + 1 < len(self.lines):
                         next_ms = int(self.lines[i + 1][0])
-                    self._paint_karaoke(p, line_rect, text, alpha, int(at), next_ms)
+                    words = self._qrc_map.get(int(at))
+                    if words:
+                        self._paint_qrc(p, line_rect, text, alpha, words)
+                    else:
+                        self._paint_karaoke(p, line_rect, text, alpha, int(at), next_ms)
                 else:
                     p.drawText(line_rect, Qt.AlignLeft | Qt.AlignVCenter, text)
                 tr = self._tr_map.get(int(at), "")
@@ -3743,6 +3953,87 @@ class NotifyToast(QFrame):
 
 
 # -------------------- 设置页 --------------------
+class QrcSyncer(QThread):
+    """后台批量补逐字歌词：本地有的跳过，没有的联网拿，2 并发、失败重试一次。"""
+
+    progressed = Signal(int, int, int, int, int)   # done, total, ok, skip, fail
+    current = Signal(str)
+    all_done = Signal(int, int, int)          # ok, skip, fail
+    # 结果统计
+    STATE_OK, STATE_SKIP, STATE_FAIL = "ok", "skip", "fail"
+
+    def __init__(self, tracks, retry=1, workers=2, parent=None):
+        super().__init__(parent)
+        self.tracks = list(tracks)
+        self.retry = 1 if retry else 0
+        self.workers = max(1, min(4, int(workers)))
+        self._stop = False
+        self.failed = []                      # [(artist, title, reason)]
+
+    def stop(self):
+        self._stop = True
+
+    def _one(self, track):
+        title = getattr(track, "title", "") or ""
+        artist = getattr(track, "artist", "") or ""
+        if not title:
+            return self.STATE_FAIL, "没有歌名"
+        if self._stop:
+            return self.STATE_SKIP, "已取消"
+        if qrc_lyric.has_saved(title, artist):
+            return self.STATE_SKIP, ""
+        self.current.emit("%s - %s" % (artist, title))
+        reason = ""
+        for attempt in range(self.retry + 1):
+            if self._stop:
+                return self.STATE_SKIP, "已取消"
+            try:
+                got = qrc_lyric.fetch_online(title, artist, getattr(track, "duration", 0) or 0)
+            except Exception as exc:
+                got = {"lines": [], "reason": str(exc)}
+            reason = got.get("reason") or ""
+            if got.get("lines"):
+                if qrc_lyric.save_xml(title, artist, got.get("xml") or ""):
+                    return self.STATE_OK, ""
+                return self.STATE_FAIL, "缓存写不进去"
+            if attempt < self.retry:
+                time.sleep(0.4)
+        return self.STATE_FAIL, reason or "未知"
+
+    def run(self):
+        total = len(self.tracks)
+        ok = skip = fail = done = 0
+        pool = None
+        try:
+            pool = ThreadPoolExecutor(max_workers=self.workers)
+            futures = {pool.submit(self._one, t): t for t in self.tracks}
+            for fut in as_completed(futures):
+                if self._stop:
+                    for f in futures:
+                        f.cancel()
+                    break
+                try:
+                    kind, reason = fut.result()
+                except Exception:
+                    kind, reason = self.STATE_FAIL, "线程异常"
+                if kind == self.STATE_OK:
+                    ok += 1
+                elif kind == self.STATE_SKIP:
+                    skip += 1
+                else:
+                    fail += 1
+                    track = futures[fut]
+                    self.failed.append((getattr(track, "artist", ""),
+                                        getattr(track, "title", ""), reason))
+                done += 1
+                self.progressed.emit(done, total, ok, skip, fail)
+                time.sleep(0.12)              # 给接口留点间隔
+        finally:
+            if pool is not None:
+                pool.shutdown(wait=False, cancel_futures=True)
+        self.all_done.emit(ok, skip, fail)
+
+
 class ConvertDialog(QDialog):
     """「转mp3」小窗：保留源文件 / 码率 / 已存在时怎么办。"""
 
@@ -4233,6 +4524,43 @@ class SettingsDialog(QDialog):
         style_tip.setWordWrap(True)
         lay.addWidget(style_tip)
 
+        # 逐字歌词缓存：批量补齐 + 播放时兜底
+        qrc_title = QLabel("逐字歌词")
+        qrc_title.setObjectName("setLabel")
+        lay.addWidget(qrc_title)
+        qrc_row = QWidget()
+        qrc_lay = QHBoxLayout(qrc_row)
+        qrc_lay.setContentsMargins(0, 0, 0, 0)
+        qrc_lay.setSpacing(12)
+        self.qrc_label = QLabel("")
+        self.qrc_label.setObjectName("setHint")
+        qrc_lay.addWidget(self.qrc_label, 1)
+        self.qrc_btn = QPushButton("获取逐字歌词")
+        self.qrc_btn.setObjectName("ghostBtn")
+        self.qrc_btn.setCursor(Qt.PointingHandCursor)
+        self.qrc_btn.clicked.connect(lambda: self._on_qrc_fetch(confirm=True))
+        qrc_lay.addWidget(self.qrc_btn)
+        self.qrc_clear_btn = QPushButton("清空")
+        self.qrc_clear_btn.setObjectName("ghostBtn")
+        self.qrc_clear_btn.setCursor(Qt.PointingHandCursor)
+        self.qrc_clear_btn.clicked.connect(self._on_qrc_clear)
+        qrc_lay.addWidget(self.qrc_clear_btn)
+        lay.addWidget(qrc_row)
+        self.qrc_progress = QProgressBar()
+        self.qrc_progress.setRange(0, 100)
+        self.qrc_progress.setFixedHeight(6)
+        self.qrc_progress.setTextVisible(False)
+        self.qrc_progress.hide()
+        lay.addWidget(self.qrc_progress)
+        self.qrc_tip = QLabel("没有逐字的歌会联网补一份，缓存到用户目录；播放时也会自动补。")
+        self.qrc_tip.setObjectName("setHint")
+        self.qrc_tip.setWordWrap(True)
+        lay.addWidget(self.qrc_tip)
+        self.qrc_auto = QCheckBox("播放时自动补齐逐字歌词")
+        self.qrc_auto.setObjectName("setCheck")
+        self.qrc_auto.toggled.connect(self._on_qrc_auto)
+        lay.addWidget(self.qrc_auto)
+
         self.hotkey_tip = QLabel("")
         self.hotkey_tip.setObjectName("setHint")
         self.hotkey_tip.setWordWrap(True)
@@ -4531,6 +4859,8 @@ class SettingsDialog(QDialog):
             cb.setChecked(bool(values.get(key, False)))
         self._refresh_out_row()
         self._refresh_hotkey_tip()
+        self.qrc_auto.setChecked(bool(lyrics.AUTO_ONLINE))
+        self._refresh_qrc_label()
         self._building = False
 
     # ---------- 动作 ----------
@@ -4591,6 +4921,73 @@ class SettingsDialog(QDialog):
         if self._building or not on:
             return
         self.win.set_lyric_style(key)
+        if key == "karaoke":
+            self._on_qrc_fetch(confirm=True)
+
+    def _on_qrc_auto(self, on):
+        if self._building:
+            return
+        win = self.win
+        win.settings.setValue("ui/lyric_auto_qrc", "1" if on else "0")
+        win.settings.sync()
+        lyrics.AUTO_ONLINE = bool(on)
+
+    def _on_qrc_clear(self):
+        answer = QMessageBox.question(
+            self, "清空逐字歌词缓存",
+            "删除本地已缓存的逐字歌词？\n删除后播放时会重新联网获取。",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        if answer != QMessageBox.Yes:
+            return
+        removed = self.win.clear_qrc_cache()
+        self.qrc_tip.setText("已清空 %d 首逐字缓存。" % removed)
+        self._refresh_qrc_label()
+
+    def _refresh_qrc_label(self, done=0, total=0):
+        if not hasattr(self, "qrc_label"):
+            return
+        try:
+            saved = qrc_lyric.count_saved()
+        except Exception:
+            saved = 0
+        pool = [t for t in getattr(self.win, "tracks", [])
+                if not getattr(t, "is_plain", False)]
+        hit = sum(1 for t in pool if qrc_lyric.has_saved(t.title, t.artist))
+        if total:
+            self.qrc_label.setText(
+                "正在获取 %d / %d 首 · 本曲库 %d / %d 首有逐字" % (done, total, hit, len(pool)))
+        else:
+            self.qrc_label.setText(
+                "本曲库 %d / %d 首有逐字 · 全局缓存 %d 首" % (hit, len(pool), saved))
+
+    def _on_qrc_fetch(self, confirm=False):
+        win = self.win
+        tracks = [t for t in getattr(win, "tracks", [])
+                  if not getattr(t, "is_plain", False)]
+        if not tracks:
+            self.qrc_tip.setText("曲库还是空的，先选一个歌曲文件夹。")
+            return
+        missing = [t for t in tracks if not qrc_lyric.has_saved(t.title, t.artist)]
+        if not missing:
+            self.qrc_tip.setText("这个曲库已经全部有逐字歌词了。")
+            self._refresh_qrc_label()
+            return
+        if win.qrc_syncing():
+            self.qrc_tip.setText("已经在后台获取了，稍等…")
+            return
+        if confirm:
+            secs = max(1, int(len(missing) * 0.5))
+            answer = QMessageBox.question(
+                self, "获取逐字歌词",
+                "将为 %d 首歌曲联网获取逐字歌词（已有缓存的会跳过）。\n"
+                "大约需要 %d 秒，期间可以继续用软件。\n\n现在开始？" % (len(missing), secs),
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
+            if answer != QMessageBox.Yes:
+                return
+        if not win.start_qrc_sync(missing):
+            self.qrc_tip.setText("已经在后台获取了，稍等…")
+            return
+        self.qrc_tip.setText("已开始后台获取…")
 
     def _change_cache(self):
         self.win.change_cache_dir()
@@ -4691,6 +5088,7 @@ class TuneFreeWindow(QMainWindow):
         self._runner = None
         self._runner_thread = None
         self._conv_thread = None
+        self._qrc_syncer = None
         self._lyric_req = None
         self._lyric_cache = {}
         self._current_track = None
@@ -5874,6 +6272,15 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         self.font_scale = self._clamp_scale(s.value("ui/font_scale", 1.0), 0.85, 1.35)
         self.lyric_font_scale = self._clamp_scale(s.value("ui/lyric_font_scale", 1.0), 0.8, 1.6)
         self.lyric_style = "karaoke" if str(s.value("ui/lyric_style", "line")) == "karaoke" else "line"
+        lyrics.AUTO_ONLINE = str(s.value("ui/lyric_auto_qrc", "1")) != "0"
+        if not os.environ.get("TUNEFREE_QRC_DIR"):
+            qrc_lyric.set_dir(self.cache_path("qrc"))
+            qrc_lyric.migrate_legacy()
+        try:
+            prune_update_cache(self.cache_path("update"))
+            prune_update_cache(os.path.join(str(cache_root()), "update"))
+        except Exception:
+            pass
         panel = getattr(self, "lyric_panel", None)
         if panel is not None:
             panel.set_style(self.lyric_style)
@@ -5923,6 +6330,7 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         s.setValue("ui/font_scale", self.font_scale)
         s.setValue("ui/lyric_font_scale", self.lyric_font_scale)
         s.setValue("ui/lyric_style", self.lyric_style)
+        s.setValue("ui/lyric_auto_qrc", "1" if lyrics.AUTO_ONLINE else "0")
         s.setValue("ui/bitrate", self.current_bitrate())
         s.setValue("ui/no_mp3", "1" if self.cb_no_mp3.isChecked() else "0")
         s.setValue("ui/keep_flac", "1" if self.cb_keep_flac.isChecked() else "0")
@@ -6048,6 +6456,13 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         except Exception as exc:
             self.info("换个位置失败", str(exc))
             return
+        if not os.environ.get("TUNEFREE_QRC_DIR"):
+            qrc_lyric.set_dir(self.cache_path("qrc"))
+            qrc_lyric.migrate_legacy()
+        try:
+            prune_update_cache(self.cache_path("update"))
+        except Exception:
+            pass
         self.notify("缓存目录已改到 " + path)
 
     def clear_cache(self):
@@ -6057,6 +6472,8 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
             return
         removed = 0
         for name in os.listdir(str(root)):
+            if name == "qrc":
+                continue              # 逐字歌词单独管理，清缓存时不删
             full = root / name
             try:
                 if full.is_dir():
@@ -6066,7 +6483,7 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
                 removed += 1
             except OSError:
                 continue
-        self.notify("已清理 %d 项缓存" % removed)
+        self.notify("已清理 %d 项缓存（逐字歌词缓存保留）" % removed)
 
     # ================= 文件名格式 =================
     def _apply_name_format(self, tracks):
@@ -6231,10 +6648,16 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         if token != self._scan_token:
             return
         self.count_label.setText("正在扫描… %d / %d" % (done, total))
-        if part:
-            self.tracks = list(part)
-            self.refresh_view(rebuild_side=False)
-            self.count_label.setText("正在扫描… %d / %d" % (done, total))
+        if not part:
+            return
+        # 扫描线程飞快，信号会排一长队；主线程按时间节流，别让列表一直重建
+        now = time.perf_counter()
+        if done < total and now - getattr(self, "_last_scan_paint", 0.0) < 0.15:
+            return
+        self._last_scan_paint = now
+        self.tracks = list(part)
+        self.refresh_view(rebuild_side=False)
+        self.count_label.setText("正在扫描… %d / %d" % (done, total))
 
     def _on_scan_done(self, token, tracks, session, err):
         if token != self._scan_token:
@@ -6386,7 +6809,8 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
             return
 
         def work():
-            changed = False
+            meta_dirty = False
+            last_meta = time.perf_counter()
             for track in pending:
                 try:
                     import lyrics as lyric_mod
@@ -6397,14 +6821,22 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
                     # 文件名里的「谁 - 谁」谁是歌手分不清，联网匹配上了就以匹配结果为准
                     cand = info.get("matched")
                     if cand is not None and getattr(cand, "title", ""):
-                        changed = True
-                        track.title = cand.title
-                        track.artist = cand.artist or track.artist
+                        new_title = cand.title
+                        new_artist = cand.artist or track.artist
+                        if new_title != track.title or new_artist != track.artist:
+                            track.title = new_title
+                            track.artist = new_artist
+                            meta_dirty = True
                     if info.get("cover"):
                         self.bridge.event.emit("cover", track)
                 except Exception:
                     continue
-            if changed:
+                # 歌多时后台一首首补，主线程别每首都全量刷新：攒一会儿再刷
+                if meta_dirty and time.perf_counter() - last_meta >= 1.5:
+                    last_meta = time.perf_counter()
+                    meta_dirty = False
+                    self.bridge.event.emit("meta", None)
+            if meta_dirty:
                 self.bridge.event.emit("meta", None)
 
         threading.Thread(target=work, daemon=True).start()
@@ -6718,9 +7150,10 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
             return [t for t in rows if (t.artist or "未知歌手") == value]
         return []
 
-    def _category_state(self, key):
+    def _category_state(self, key, tracks=None):
         """分类的勾选态：0 全不选、1 全选、2 部分选。"""
-        tracks = self.tracks_for_key(key)
+        if tracks is None:
+            tracks = self.tracks_for_key(key)
         if not tracks:
             return 0
         picked = sum(1 for t in tracks if t.path in self.checked)
@@ -6748,9 +7181,10 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
                 chip.setChecked(bool(self.filter_artist))
                 chip.set_check_state(0)
                 continue
-            chip.set_count(len(self.tracks_for_key(key)))
+            tracks = self.tracks_for_key(key)
+            chip.set_count(len(tracks))
             chip.setChecked(self.filter_status == "all" and self.filter_kind == key)
-            chip.set_check_state(self._category_state(key) if self.select_mode else 0)
+            chip.set_check_state(self._category_state(key, tracks) if self.select_mode else 0)
 
     def on_chip_clicked(self, chip):
         """点胶囊换筛选条件：单选，一次只留一个。"""
@@ -7023,6 +7457,8 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
             return
         if getattr(self, "_runner_thread", None) is not None:
             return  # 正在转换，连接由 Runner 自己管，别抢
+        if getattr(self, "_scan_worker", None) is not None:
+            return  # 正在扫描，连接由 ScanWorker 自己管，别抢
         if time.time() < getattr(self, "_attach_next_try", 0):
             return  # 刚失败过，退避几秒再试
         try:
@@ -7056,10 +7492,14 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         self._scan_session = session
         self.set_conn_state(True, "已连接 QQ 音乐")
         logging.info("已自动连接到 QQ音乐")
-        # 扫描时还没连上时，时长/格式是空的 —— 连上后补一次
+        # 扫描线程自己就是注入的那一方：它还在扫就等它扫完，别在主线程再同步重扫一遍
+        if self._scan_worker is not None:
+            return
+        # 扫描时还没连上时，时长/格式是空的 —— 连上后在后台补一次（不冻界面）；
+        # 只有「未连接」留下的 pending 才算，ready 的已经读过元数据了
         if self.input_dir and self.tracks and self._runner_thread is None:
-            if any(t.status in ("pending", "ready") for t in self.tracks):
-                QTimer.singleShot(0, self.start_scan)
+            if any(t.status == "pending" for t in self.tracks):
+                QTimer.singleShot(0, lambda: self.start_scan(block=False))
 
     def open_github(self):
         QDesktopServices.openUrl(QUrl(GITHUB_URL))
@@ -7472,6 +7912,84 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         if not getattr(self, "_run_summary_seen", False):
             self.task_panel.finish()       # 中途停止、没等到 summary：别让进度条一直挂着
         self.hide_status_if_idle()
+        self._qrc_sync_after_run()
+
+    def _qrc_sync_after_run(self):
+        """逐字模式下，把这次处理成功的歌的逐字歌词补上。"""
+        if getattr(self, "lyric_style", "line") != "karaoke" or not lyrics.AUTO_ONLINE:
+            return
+        done = [t for t in getattr(self, "tracks", []) if getattr(t, "status", "") == "done"]
+        missing = [t for t in done if not qrc_lyric.has_saved(t.title, t.artist)]
+        if missing:
+            self.start_qrc_sync(missing)
+
+    # ---------- 逐字歌词缓存 ----------
+    def qrc_syncing(self):
+        syncer = getattr(self, "_qrc_syncer", None)
+        return syncer is not None and syncer.isRunning()
+
+    def start_qrc_sync(self, tracks):
+        if self.qrc_syncing():
+            return False
+        tracks = [t for t in tracks if not getattr(t, "is_plain", False)]
+        if not tracks:
+            return False
+        syncer = QrcSyncer(tracks, retry=1, workers=2, parent=self)
+        syncer.progressed.connect(self._on_qrc_progress)
+        syncer.all_done.connect(self._on_qrc_done)
+        self._qrc_syncer = syncer
+        dlg = getattr(self, "_settings_dlg", None)
+        if dlg is not None and dlg.isVisible() and hasattr(dlg, "qrc_progress"):
+            dlg.qrc_progress.setRange(0, len(tracks))
+            dlg.qrc_progress.setValue(0)
+            dlg.qrc_progress.show()
+        syncer.start()
+        return True
+
+    def _on_qrc_progress(self, done, total, ok, skip, fail):
+        dlg = getattr(self, "_settings_dlg", None)
+        if dlg is not None and dlg.isVisible() and hasattr(dlg, "qrc_progress"):
+            dlg.qrc_progress.setMaximum(max(1, total))
+            dlg.qrc_progress.setValue(done)
+            dlg._refresh_qrc_label(done, total)
+
+    def _on_qrc_done(self, ok, skip, fail):
+        syncer = getattr(self, "_qrc_syncer", None)
+        self._qrc_syncer = None
+        dlg = getattr(self, "_settings_dlg", None)
+        if dlg is not None and dlg.isVisible() and hasattr(dlg, "qrc_progress"):
+            dlg.qrc_progress.hide()
+            dlg._refresh_qrc_label()
+            if fail:
+                dlg.qrc_tip.setText("有 %d 首没拿到，多半是名字对不上或接口暂时没有；可以再点一次重试。" % fail)
+            else:
+                dlg.qrc_tip.setText("全部完成：新增 %d 首，已有 %d 首。" % (ok, skip))
+        if ok:
+            panel = getattr(self, "lyric_panel", None)
+            track = getattr(self, "_current_track", None)
+            if panel is not None and track is not None:
+                lines = qrc_lyric.qrc_for(getattr(track, "title", ""), getattr(track, "artist", ""),
+                                          getattr(track, "duration", 0))
+                if lines:
+                    panel.set_qrc_lines(lines, None)
+        if fail:
+            logging.warning("逐字歌词失败 %d 首（前 5 个：%s）", fail,
+                            getattr(syncer, "failed", [])[:5])
+
+    def clear_qrc_cache(self):
+        root = qrc_lyric.GLOBAL_DIR
+        removed = 0
+        if os.path.isdir(root):
+            for name in os.listdir(root):
+                if not name.lower().endswith(".qrc"):
+                    continue
+                try:
+                    os.remove(os.path.join(root, name))
+                    removed += 1
+                except OSError:
+                    continue
+        qrc_lyric.forget_cache()
+        return removed
 
     def hide_status_if_idle(self):
         """解密/转换都结束了就把状态列收起来，别一直占着位置。"""
@@ -7741,6 +8259,9 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
     def on_player_state(self, state):
         if hasattr(self, "play_btn"):
             self.play_btn.set_kind("pause" if state == "playing" else "play")
+        panel = getattr(self, "lyric_panel", None)
+        if panel is not None:
+            panel.set_playing(state == "playing")
         if self._mini is not None and self._mini.isVisible():
             self._sync_mini_playback()
 
@@ -7884,7 +8405,10 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
                 lines = []
         cover = info.get("cover") or track.cover_path
         self.lyric_panel.set_track(track, cover)
-        self.lyric_panel.set_lyrics(lines, info.get("trans"))
+        if info.get("qrc"):
+            self.lyric_panel.set_qrc_lines(info.get("qrc"), info.get("trans"))
+        else:
+            self.lyric_panel.set_lyrics(lines, info.get("trans"))
         self.lyric_strip.set_lyrics(lines, info.get("trans"))
         if cover:
             pix = cover_pixmap(cover, 46, self.devicePixelRatioF())
@@ -8086,6 +8610,10 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         self._update_bar.setValue(100)
         self._update_status.setText("正在重启完成更新…")
         try:
+            prune_update_cache(self.cache_path("update"))
+        except Exception:
+            pass
+        try:
             script = write_update_script(payload, str(app_dir()))
         except Exception as e:
             self._update_status.setText("写更新脚本失败：%s" % e)
@@ -8227,7 +8755,7 @@ class ScanWorker(QThread):
     progress = Signal(int, int, object)          # 已完成, 总数, 已扫到的 track
     finished_scan = Signal(object, object, str)  # tracks, session, 错误信息
 
-    CHUNK = 20
+    MIN_INTERVAL = 0.25      # 进度信号按时间节流：扫描太快时别把主线程淹了
 
     def __init__(self, input_dir, name_format, cover_dir, parent=None, exclude_dirs=None):
         super().__init__(parent)
@@ -8238,6 +8766,7 @@ class ScanWorker(QThread):
         self.session = None
         self._partial = []
         self._last = 0
+        self._last_emit = 0.0
 
     def run(self):
         tracks = []
@@ -8266,9 +8795,11 @@ class ScanWorker(QThread):
         self._partial.append(track)
 
     def _tick(self, done, total):
-        if done - self._last >= self.CHUNK or done == total:
-            self._last = done
-            self.progress.emit(done, total, list(self._partial))
+        now = time.perf_counter()
+        if done < total and now - self._last_emit < self.MIN_INTERVAL:
+            return
+        self._last_emit = now
+        self.progress.emit(done, total, list(self._partial))
 
 
 class AttachThread(QThread):

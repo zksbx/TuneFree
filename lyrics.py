@@ -380,6 +380,35 @@ def default_cache_dir():
     return os.path.join(base, "TuneFree", "cache")
 
 
+# 在线补拉失败后 10 分钟内不再重试（播放时每切歌都会走 load_for）
+_ONLINE_BLOCK = {}
+# 播放时缺逐字歌词是否联网补拉（设置页可关）
+AUTO_ONLINE = True
+
+
+def qrc_online(title, artist, duration=None):
+    """本地都没有时，向 QQ 音乐要一次逐字歌词并落盘；失败短期记住不再试。"""
+    import time as _time
+    key = (title or "", artist or "")
+    now = _time.time()
+    if _ONLINE_BLOCK.get(key, 0.0) > now:
+        return []
+    try:
+        import qrc_lyric
+        got = qrc_lyric.fetch_online(title, artist, duration)
+    except Exception:
+        _ONLINE_BLOCK[key] = now + 600
+        return []
+    if got.get("lines"):
+        try:
+            qrc_lyric.save_xml(title, artist, got.get("xml") or "")
+        except Exception:
+            pass
+        return list(got["lines"])
+    _ONLINE_BLOCK[key] = now + 600
+    return []
+
+
 def load_for(stem, duration, store=None, allow_network=True):
     """一次把封面和歌词都准备好。
 
@@ -387,7 +416,21 @@ def load_for(stem, duration, store=None, allow_network=True):
     """
     store = store or LyricStore(default_cache_dir())
     title, artist = split_name(stem)
-    result = {"cover": None, "lrc": "", "trans": "", "hit": False, "matched": None}
+    result = {"cover": None, "lrc": "", "trans": "", "hit": False, "matched": None,
+              "qrc": []}
+
+    # QQ 音乐客户端在本地缓存的逐字歌词（.qm.qrc）：有就直接用，离线也能显示
+    try:
+        import qrc_lyric
+        qrc_lines = qrc_lyric.qrc_for(title, artist, duration)
+    except Exception:
+        qrc_lines = []
+    if not qrc_lines and allow_network and AUTO_ONLINE:
+        qrc_lines = qrc_online(title, artist, duration)
+    if qrc_lines:
+        result["qrc"] = qrc_lines
+        result["lrc"] = qrc_lyric.to_lrc(qrc_lines)
+        result["hit"] = True
 
     cached_cover = store.cover_path(title, artist)
     if cached_cover:

@@ -247,7 +247,7 @@
     </div>
     <p class="cta-hint">推荐通道是<b>蓝奏云</b>：国内直连、不用登录、不用注册，点按钮直接进下载页。</p>
     <p class="meta">
-      <span id="verText">最新版本 v3.2.0</span>
+      <span id="verText">最新版本 v3.2.1</span>
     </p>
   </div>
 </header>
@@ -320,16 +320,16 @@
     <p class="sub">推荐走蓝奏云：国内直连、不用登录；GitHub 作为备用，版本一致。</p>
     <div class="dl">
       <div class="dl-main">
-        <div class="ver"><b id="verNum">v3.2.0</b><span class="badge">最新</span></div>
+        <div class="ver"><b id="verNum">v3.2.1</b><span class="badge">最新</span></div>
         <div class="filesize" id="sizeText">Windows 10 / 11 64 位 · 免安装 · 解压即用 · 安装包 73.2 MB</div>
         <a class="btn btn-primary" id="dlPrimary" data-lanzou href="#download">☁ 从蓝奏云下载</a>
         <a class="btn btn-ghost" href="https://github.com/zksbx/TuneFree/releases/latest" target="_blank" rel="noopener">GitHub 下载</a>
         <ul class="changelog">
-          <li>沉浸播放页的歌词可以「逐字扫过」：当前这一行按播放进度从左到右扫成强调色，设置里也能选回原来的逐行高亮</li>
-          <li>自定义配色多了「歌词 · 已唱」「歌词 · 未唱」两种颜色，自己配的方案里可以单独调；内置方案保持原样</li>
-          <li>更新弹窗改成展示完整的更新内容：标题、列表、粗体、代码、链接都按原样排版，内容长的时候在弹窗里滚动</li>
-          <li>下载优先蓝奏云：官网和更新弹窗都换成蓝奏云入口，GitHub 作为备用；自动更新失败时会提示改用蓝奏云手动装</li>
-          <li>更新弹窗去掉了加速器那行提示，改成说明两种下载方式</li>
+          <li>逐字歌词可以一键获取并缓存：设置 → 行为 → 逐字歌词点「获取逐字歌词」，本曲库同名歌曲的逐字歌词会存到全局缓存；播放时没有的会自动补一份</li>
+          <li>沉浸页逐字扫过更顺滑：按播放进度平滑推进，不再一格一格顿；去掉「歌词延迟」和扫过光标，逐行模式当前行恢复强调色</li>
+          <li>修复启动后扫描到约 60 首时界面卡一会的问题：自动连接 QQ 音乐成功后不再在主线程同步重扫整个目录</li>
+          <li>大目录扫描时界面刷新按时间节流，分类计数只算一次；本地更新缓存只保留最近两个版本，旧的自动清理</li>
+          <li>逐字歌词缓存并入统一缓存目录，设置页能看到「本曲库 x / y 首有逐字 · 全局缓存 z 首」并可清空</li>
         </ul>
         <p class="meta" style="text-align:left;margin-top:14px">
           历史版本见下方「历史版本」列表（蓝奏云文件夹里按版本名取）。更新时会自动提示，不需要手动来这查。
@@ -362,6 +362,7 @@
     <details style="margin:26px 0 0">
       <summary style="cursor:pointer;font-weight:600;margin-bottom:10px">历史版本</summary>
       <ul class="changelog">
+        <li><b>v3.2.0</b> · 2026-12-22 · 沉浸页歌词逐字扫过、更新弹窗完整内容、下载优先蓝奏云</li>
         <li><b>v3.1.7</b> · 2026-12-20 · 缺 ekey 的歌不再被存成打不开的「假 FLAC」，提示里写了修法</li>
         <li><b>v3.1.6</b> · 2026-12-19 · 修复解密与转码的一批稳定性问题</li>
         <li><b>v3.1.5</b> · 2026-12-13 · 可自定义输出目录（默认放在歌曲目录的 output 文件夹，老版本行为不变）</li>
