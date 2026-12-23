@@ -13,6 +13,8 @@ datas = [
     ('hook_qq_music.js', '.'),
     ('ffmpeg.exe', '.'),
     ('赞赏码.png', '.'),
+    ('docs/support.png', 'docs'),
+    ('docs/img/author', 'docs/img/author'),
     ('使用说明.html', '.'),
     ('tunefree.ico', '.'),
 ]

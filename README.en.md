@@ -49,13 +49,13 @@ Output files keep the original names, so you can copy them straight onto a phone
 
 ## Support the author
 
-`TuneFree` is completely free — no ads, no feature gates, no paid tier. If it genuinely helped you, you can buy the author a milk tea:
+TuneFree is free, ad-free, and will never charge you. The code needs maintaining, new versions need releasing, and the update channels need to be kept running; if you find it useful, you're welcome to treat the author to a milk tea so this free project can keep going.
 
 <p align="center">
   <img src="docs/support.png" alt="Left: WeChat tip QR, right: Alipay tip QR" width="560">
 </p>
 
-No money is fine too — [leave a star](https://github.com/zksbx/TuneFree) or tell someone who needs it. That helps just as much.
+Thank you for your support. A quick [star on GitHub](https://github.com/zksbx/TuneFree) or sharing the tool with someone who needs it helps us just as much.
 
 ## Is it a virus? Read this first
 

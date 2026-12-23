@@ -24,6 +24,7 @@ import json
 import os
 import re
 import socket
+import threading
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -314,6 +315,8 @@ class LyricStore:
         self.root = root
         self.lyric_dir = os.path.join(root, "lyric")
         self.cover_dir = os.path.join(root, "cover")
+        # 转换时嵌入用的大图缓存：和界面用的 300 封面分开存，界面照旧用小的
+        self.big_cover_dir = os.path.join(root, "cover_big")
 
     def _ensure(self, path):
         try:
@@ -371,6 +374,28 @@ class LyricStore:
                 f.write(data)
             return path
         except OSError:
+            return None
+
+    # ---- 大图封面（转换时嵌入用） ----
+    def big_cover_path(self, title, artist):
+        path = os.path.join(self.big_cover_dir, _digest(title, artist) + ".jpg")
+        return path if os.path.exists(path) else None
+
+    def write_big_cover(self, title, artist, data):
+        if not data or not self._ensure(self.big_cover_dir):
+            return None
+        path = os.path.join(self.big_cover_dir, _digest(title, artist) + ".jpg")
+        tmp = "%s.%d.%d.tmp" % (path, os.getpid(), threading.get_ident())
+        try:
+            with open(tmp, "wb") as f:
+                f.write(data)
+            os.replace(tmp, path)
+            return path
+        except OSError:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
             return None
 
 

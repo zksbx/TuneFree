@@ -4,7 +4,7 @@
 - `convert_to_mp3()` 是单文件入口，带三层退路（直接写 → 管道输出 → 临时目录中转）；
 - `Converter` 是线程池版本，多首并行转，事件里带 track 方便界面定位到行。
 
-本模块不依赖 main.py（避免循环导入），只依赖标准库。
+本模块不依赖 main.py（避免循环导入），只依赖标准库与同目录的 coverembed。
 """
 
 from __future__ import annotations
@@ -18,6 +18,8 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+
+import coverembed
 
 # 并发上限：转 MP3 时 ffmpeg 基本只吃一个核，所以按核数并行最划算；
 # 上限留 12，再多就是几个进程抢同一块磁盘，反而慢
@@ -77,7 +79,8 @@ def explain_returncode(code):
 def _run_ffmpeg(audio_path, out_path, ffmpeg_path, bitrate):
     """真正调用 ffmpeg，失败时抛 CalledProcessError。"""
     cmd = [str(ffmpeg_path), "-hide_banner", "-loglevel", "error", "-nostdin",
-           "-i", str(audio_path), "-b:a", bitrate, str(out_path), "-y"]
+           "-i", str(audio_path), "-map", "0:a:0",
+           "-b:a", bitrate, str(out_path), "-y"]
     subprocess.run(cmd, check=True, capture_output=True, text=True,
                    encoding="utf-8", errors="ignore", creationflags=_NO_WINDOW)
 
@@ -89,7 +92,8 @@ def _run_ffmpeg_to_bytes(audio_path, ffmpeg_path, bitrate):
     但读文件和写管道是放行的，这条路能绕过去。
     """
     cmd = [str(ffmpeg_path), "-hide_banner", "-loglevel", "error",
-           "-i", str(audio_path), "-b:a", bitrate, "-f", "mp3", "pipe:1"]
+           "-i", str(audio_path), "-map", "0:a:0",
+           "-b:a", bitrate, "-f", "mp3", "pipe:1"]
     proc = subprocess.run(cmd, check=True, capture_output=True, creationflags=_NO_WINDOW)
     data = proc.stdout or b""
     if len(data) < 2048:
@@ -97,8 +101,8 @@ def _run_ffmpeg_to_bytes(audio_path, ffmpeg_path, bitrate):
     return data
 
 
-def convert_to_mp3(audio_path, mp3_path, ffmpeg_path, bitrate="320k"):
-    """单文件转码。返回 True/False，失败原因写日志。"""
+def _convert_to_mp3_core(audio_path, mp3_path, ffmpeg_path, bitrate):
+    """单文件转码（不碰封面）。返回 True/False，失败原因写日志。"""
     try:
         _run_ffmpeg(audio_path, mp3_path, ffmpeg_path, bitrate)
         return True
@@ -153,17 +157,36 @@ def convert_to_mp3(audio_path, mp3_path, ffmpeg_path, bitrate="320k"):
         return False
 
 
+def convert_to_mp3(audio_path, mp3_path, ffmpeg_path, bitrate="320k", cover_track=None):
+    """单文件转码。返回 True/False，失败原因写日志。
+
+    cover_track 不为 None 时（调用方已确认「嵌入封面」开关），转码成功后给
+    MP3 嵌一张封面：取图/嵌入失败只记日志，不影响返回值。
+    """
+    ok = _convert_to_mp3_core(audio_path, mp3_path, ffmpeg_path, bitrate)
+    if ok and cover_track is not None:
+        try:
+            coverembed.embed_mp3_track(mp3_path, cover_track)
+        except Exception:
+            logging.warning("嵌入 MP3 封面失败（不影响转码）: %s", Path(mp3_path).name,
+                            exc_info=True)
+    return ok
+
+
 class Job:
     """一次转码任务。"""
 
-    __slots__ = ("src", "dst", "keep_src", "force", "track", "ok", "message")
+    __slots__ = ("src", "dst", "keep_src", "force", "track", "embed_cover",
+                 "ok", "message")
 
-    def __init__(self, src, dst, keep_src=False, force=False, track=None):
+    def __init__(self, src, dst, keep_src=False, force=False, track=None,
+                 embed_cover=False):
         self.src = str(src)
         self.dst = str(dst)
         self.keep_src = keep_src
         self.force = force
         self.track = track
+        self.embed_cover = bool(embed_cover)
         self.ok = None
         self.message = ""
 
@@ -259,7 +282,8 @@ class Converter:
             return
 
         self._emit("start", job)
-        ok = convert_to_mp3(str(src), str(dst), self.ffmpeg_path, self.bitrate)
+        ok = convert_to_mp3(str(src), str(dst), self.ffmpeg_path, self.bitrate,
+                            cover_track=(job.track if job.embed_cover else None))
         job.ok = ok
         if ok:
             if not job.keep_src and not force_remove(str(src)):

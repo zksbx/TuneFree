@@ -49,13 +49,13 @@
 
 ## 赞赏
 
-`TuneFree` 完全免费，没有广告，也不会做任何限制功能来收费。如果 `TuneFree` 确实帮到了您，您可以选择请作者喝杯奶茶：
+TuneFree 免费、无广告，也不会向您收费。代码要维护，版本要更新，更新渠道也要持续照看；如果觉得好用，欢迎请作者喝杯奶茶，让这份免费能走得更久。
 
 <p align="center">
   <img src="docs/support.png" alt="左边微信赞赏码，右边支付宝收款码" width="560">
 </p>
 
-不想花钱也完全没关系——[点个 Star](https://github.com/zksbx/TuneFree) 或者把它告诉需要的人，同样是很大的帮助。
+感谢您的支持，顺手[点个Star](https://github.com/zksbx/TuneFree)或者把工具分享给有需要的人，对我们同样是很大的帮助。
 
 ## 是不是病毒？先看这个
 

@@ -32,13 +32,14 @@ from pathlib import Path
 import converter
 import scanner
 import session as qsession
+import coverembed
 # 这几个原来住在本文件，现在挪到 converter.py，这里原样导出，老调用方不用改
 from converter import force_remove
 
 try:  # 版本号统一放在 version.py，打包时如果没带上就退回内置值
     from version import VERSION
 except Exception:
-    VERSION = "3.2.1"
+    VERSION = "3.2.2"
 
 # 打包成窗口程序后，父进程自己没有控制台；这时每启动一次 ffmpeg（控制台程序），
 # Windows 都会给它新建一个控制台窗口 —— 就是用户看到的一闪而过的黑框。
@@ -196,7 +197,8 @@ class Runner:
 
     def __init__(self, input_dir, flac_dir=None, mp3_dir=None, bitrate=DEFAULT_BITRATE,
                  keep_flac=False, no_mp3=False, force=False, workers=None, ogg_dir=None,
-                 on_event=None, hook_path=None, session=None):
+                 on_event=None, hook_path=None, session=None, embed_cover=False,
+                 delete_encrypted=False):
         self.input_dir = os.path.abspath(input_dir)
         self.flac_dir = os.path.abspath(flac_dir) if flac_dir else os.path.join(self.input_dir, "output", "flac")
         self.mp3_dir = os.path.abspath(mp3_dir) if mp3_dir else os.path.join(self.input_dir, "output", "mp3")
@@ -207,6 +209,8 @@ class Runner:
         self.ogg_dir = ogg_dir or os.path.join(
             os.path.dirname(self.mp3_dir), "ogg")
         self.force = bool(force)
+        self.embed_cover = bool(embed_cover)
+        self.delete_encrypted = bool(delete_encrypted)
         self.workers = workers
         self.on_event = on_event
         self.hook_path = hook_path or qsession.default_hook_path()
@@ -215,6 +219,8 @@ class Runner:
         self._conv_done = 0
         self._conv_total = 0
         self._preset_session = session
+        # 本次 run 里「确实解密成功」的加密源 key；只有这些才允许按开关删除
+        self._decrypted_this_run = set()
 
         self.session = None
         self.tracks = []
@@ -386,6 +392,36 @@ class Runner:
             "解密结果开头不是音频数据，可能是 QQ音乐版本不匹配或文件损坏："
             + os.path.basename(getattr(track, "path", "") or path))
 
+    def _mark_decrypted(self, track):
+        """记下这一首确实在本次任务里由密文解出了有效音频。"""
+        try:
+            self._decrypted_this_run.add(os.path.normcase(os.path.abspath(track.path)))
+        except Exception:
+            pass
+
+    def _delete_encrypted_source(self, track):
+        """本次解密成功且成品可用后，按开关删掉输入目录里的加密源文件。
+
+        只删 is_plain=False 的 .mflac / .mgg；普通 FLAC / OGG / MP3 永远不碰。
+        删除失败只记警告、保留源文件，不影响本次转码结果。
+        """
+        if not self.delete_encrypted or getattr(track, "is_plain", False):
+            return False
+        path = getattr(track, "path", "") or ""
+        try:
+            key = os.path.normcase(os.path.abspath(path))
+        except Exception:
+            return False
+        if not path or key not in self._decrypted_this_run:
+            return False
+        if os.path.splitext(path)[1].lower() not in (".mflac", ".mgg"):
+            return False
+        if force_remove(path):
+            self._log("info", "已删除加密源文件：%s" % os.path.basename(path))
+            return True
+        self._log("warn", "加密源文件删除失败（可能被占用或无权限），已保留：%s" % path)
+        return False
+
     def _reuse_ok(self, track, path):
         """复用一个之前解出来的文件前，先确认它真是音频（旧版本可能存过密文）。"""
         head = _read_head(path)
@@ -414,6 +450,7 @@ class Runner:
         global _last_inject_error
         started = time.time()
         self.cancelled = False
+        self._decrypted_this_run = set()
         result = {"ok": 0, "fail": 0, "skip": 0, "elapsed": 0.0, "paused": False}
 
         if not os.path.isdir(self.input_dir):
@@ -502,7 +539,8 @@ class Runner:
                                                     "total": self._conv_total})
                         else:
                             conv.submit(converter.Job(track.path, mp3_path, keep_src=True,
-                                                      force=self.force, track=track))
+                                                      force=self.force, track=track,
+                                                      embed_cover=self.embed_cover))
                             self._emit("item", {"track": track, "state": "convert",
                                                 "message": "等待转码"})
                         self._emit("progress", {"phase": "解密", "done": done, "total": total})
@@ -522,10 +560,14 @@ class Runner:
                                           % os.path.basename(flac_path))
                                 force_remove(flac_path)
                             self._decrypt_one(track, flac_path)
+                            self._mark_decrypted(track)
+                            if self.embed_cover and flac_path.lower().endswith(".flac"):
+                                coverembed.embed_flac_track(flac_path, track)
                             result["ok"] += 1
                             track.status = "done"
                             track.message = "已解密"
                             track.output = flac_path
+                            self._delete_encrypted_source(track)
                         self._emit("item", {"track": track, "state": "done", "message": track.message})
                         self._emit("progress", {"phase": "解密", "done": done, "total": total})
                         emit_progress("解密", done, total)
@@ -544,16 +586,24 @@ class Runner:
                             force_remove(flac_path)
                     if need_decrypt:
                         self._decrypt_one(track, flac_path)
+                        self._mark_decrypted(track)
 
                     keep_src = self.keep_flac
+                    # FLAC 要保留（没开「只解密」且勾了保留）才值得嵌封面；
+                    # 而且只在这次真的重新解出 FLAC 时做：已存在的 FLAC/MP3 默认不动
+                    if (need_decrypt and keep_src and self.embed_cover
+                            and flac_path.lower().endswith(".flac")):
+                        coverembed.embed_flac_track(flac_path, track)
                     job = converter.Job(flac_path, mp3_path, keep_src=keep_src,
-                                        force=self.force, track=track)
+                                        force=self.force, track=track,
+                                        embed_cover=self.embed_cover)
                     if os.path.exists(mp3_path) and not self.force:
                         result["skip"] += 1
                         track.status = "skipped"
                         track.message = "MP3 已存在"
                         if not keep_src:
                             force_remove(flac_path)
+                        self._delete_encrypted_source(track)
                         self._emit("item", {"track": track, "state": "skip", "message": track.message})
                         self._conv_done += 1
                         self._emit("progress", {"phase": "转码", "done": self._conv_done,
@@ -623,6 +673,8 @@ class Runner:
                 track.status = "failed"
                 track.message = job.message or "转码失败"
                 self._log("error", "%s 转码失败：%s" % (track.name, track.message))
+            if kind in ("done", "skip"):
+                self._delete_encrypted_source(track)
             self._emit("item", {"track": track, "state": kind, "message": track.message})
             self._conv_done += 1
             self._emit("progress", {"phase": "转码", "done": self._conv_done,
@@ -664,7 +716,12 @@ def parse_args(argv=None):
     parser.add_argument("-b", "--bitrate", default=DEFAULT_BITRATE, help="MP3 比特率，例如 128k, 192k, 320k (默认: 320k)")
     parser.add_argument("--keep-flac", action="store_true", help="保留解密后的 FLAC 文件（默认不保留）")
     parser.add_argument("--no-mp3", action="store_true", help="不生成 MP3，仅保留 FLAC（忽略 --keep-flac）")
-    parser.add_argument("--force", action="store_true", help="已经存在的 MP3 也重新生成（默认跳过）")
+    parser.add_argument("--force", action="store_true",
+                        help="重新生成已存在的 MP3 / FLAC（默认跳过已存在的）")
+    parser.add_argument("--embed-cover", action="store_true",
+                        help="给新生成的 MP3 和保留的 FLAC 嵌入封面（默认关闭）")
+    parser.add_argument("--delete-encrypted", action="store_true",
+                        help="本次成功解密并完成输出后，删除输入的 .mflac / .mgg 加密源文件（默认保留）")
     parser.add_argument("--workers", type=int, default=None, help="同时转码的进程数（默认按 CPU 自动）")
     parser.add_argument("-v", "--version", action="version", version="TuneFree %s" % VERSION)
     return parser.parse_args(argv)
@@ -710,7 +767,9 @@ def main(argv=None):
         return 1
 
     runner = Runner(input_dir, flac_dir, mp3_dir, args.bitrate, args.keep_flac,
-                    args.no_mp3, args.force, args.workers, on_event=_print_event)
+                    args.no_mp3, args.force, args.workers,
+                    embed_cover=args.embed_cover, delete_encrypted=args.delete_encrypted,
+                    on_event=_print_event)
     if not runner.connect():
         logging.error("%s；这次不会有任何输出" % _last_inject_error)
         return 1

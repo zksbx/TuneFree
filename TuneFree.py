@@ -5,6 +5,7 @@ import html
 import time
 import json
 import math
+import colorsys
 import locale
 import shutil
 import socket
@@ -23,6 +24,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from PySide6.QtCore import *
 from PySide6.QtWidgets import *
 from PySide6.QtGui import *
+from _paper_v2 import (PALETTE_LIGHT, PALETTE_DARK, OLD_PALETTE, remap_paper,
+                       paint_shell, PAPER_QSS, pill_style, make_now_playing_badge, grain_pixmap)
 
 
 AFDIAN_URL = "https://ifdian.net/a/TuneFree"
@@ -90,7 +93,7 @@ try:  # 版本号统一放在 version.py，老版本打包里没有这个文件�
         SITE_URL, SITE_PRIMARY, SITE_PAGE, LANZOU_URL, LANZOU_PWD,
     )
 except Exception:  # pragma: no cover
-    VERSION = "3.2.1"
+    VERSION = "3.2.2"
     DOWNLOAD_URL = ""
     LANZOU_URL = ""
     LANZOU_PWD = ""
@@ -1533,30 +1536,8 @@ def _glyph_icon(kind):
 
 # -------------------- 配色 --------------------
 PALETTE_BASE = {
-    "light": {
-        "bg": "#f3f4f8", "page": "#ffffff", "panel": "#ffffff",
-        "card": "#ffffff", "card2": "#f7f8fb",
-        "line": "#ecedf1", "line2": "#dfe1e6", "row_line": "#f0f1f5",
-        "fg": "#14161d", "fg2": "#3d4150", "sub": "#6b7280", "sub2": "#9aa1ae",
-        "accent": "#2563eb", "accent2": "#38bdf8", "accent_soft": "#dfeaff",
-        "accent_line": "#bad3ff",
-        "hover": "#f5f6f7", "sel": "#dfeaff", "chip": "#f3f4f7",
-        "ok": "#0f9d76", "ok_soft": "#dcf2ea", "fail": "#e5484d", "fail_soft": "#fdecee",
-        "warn": "#b47800", "warn_soft": "#f9edd8", "cover_bg": "#e9edf5",
-        "pill_fg": "#5b6270", "glass": "#fcfcfd", "shadow": "#dfe4ee",
-    },
-    "dark": {
-        "bg": "#0a0a0c", "page": "#101013", "panel": "#16161a",
-        "card": "#16161a", "card2": "#1c1c21",
-        "line": "#222226", "line2": "#313136", "row_line": "#1e1e22",
-        "fg": "#f4f4f7", "fg2": "#c8c8d0", "sub": "#8f8f9a", "sub2": "#6d6d78",
-        "accent": "#4c8dff", "accent2": "#7dd3fc", "accent_soft": "#1a2439",
-        "accent_line": "#27406d",
-        "hover": "#1a1a1c", "sel": "#1a2439", "chip": "#1e1e22",
-        "ok": "#34d399", "ok_soft": "#14302a", "fail": "#f87171", "fail_soft": "#2e1618",
-        "warn": "#fbbf24", "warn_soft": "#322715", "cover_bg": "#1c1c21",
-        "pill_fg": "#9a9aa2", "glass": "#17171b", "shadow": "#000000",
-    },
+    "light": dict(PALETTE_LIGHT),
+    "dark": dict(PALETTE_DARK),
 }
 
 PALETTE = {name: dict(colors) for name, colors in PALETTE_BASE.items()}
@@ -2020,6 +2001,21 @@ def format_pills(track, view="all", select_mode=False, has_mp3=False, has_flac=F
     return pills
 
 
+_paper_format_pills_old = format_pills
+
+
+def format_pills(track, view="all", select_mode=False, has_mp3=False, has_flac=False,
+                 palette=None):
+    """旧逻辑只决定「显示哪些格式」；颜色换为纸面工作台深/浅两套五类色。"""
+    pills = _paper_format_pills_old(track, view, select_mode, has_mp3, has_flac, palette)
+    c = palette or PALETTE["light"]
+    out = []
+    for label, _soft, _ink in pills:
+        fg, bg, _border = pill_style(c, label)
+        out.append((label, bg, fg))
+    return out
+
+
 # -------------------- 数据模型 --------------------
 class TrackModel(QAbstractListModel):
     """把可见的 Track 列表交给 QListView。"""
@@ -2087,28 +2083,28 @@ class TrackDelegate(QStyledItemDelegate):
         return pix
 
     def sizeHint(self, option, index):
-        return QSize(0, 52)
+        return QSize(0, 56)
 
     def columns(self, rect, show_check, show_status):
         """把一行切成几块，paint 和鼠标热区共用，免得两处算错。"""
-        x = rect.left() + 14
+        x = rect.left() + 12
         cols = {}
         if show_check:
             cols["check"] = QRect(x, rect.center().y() - 9, 18, 18)
             x += 18 + 12
-        cols["no"] = QRect(x, rect.top(), 44, rect.height())
-        x += 44 + 12
-        cols["cover"] = QRect(x, rect.center().y() - 19, 38, 38)
-        x += 38 + 12
-        right = rect.right() - 14
+        cols["no"] = QRect(x, rect.top(), 38, rect.height())
+        x += 38 + 14
+        cols["cover"] = QRect(x, rect.center().y() - 20, 40, 40)
+        x += 40 + 14
+        right = rect.right() - 10
         cols["more"] = QRect(right - 22, rect.top(), 22, rect.height())
-        right -= 22 + 12
-        cols["dur"] = QRect(right - 52, rect.top(), 52, rect.height())
-        right -= 52 + 12
-        cols["size"] = QRect(right - 78, rect.top(), 78, rect.height())
-        right -= 78 + 12
-        cols["pills"] = QRect(right - 150, rect.top(), 150, rect.height())
-        right -= 150 + 12
+        right -= 22 + 14
+        cols["dur"] = QRect(right - 64, rect.top(), 64, rect.height())
+        right -= 64 + 14
+        cols["size"] = QRect(right - 108, rect.top(), 108, rect.height())
+        right -= 108 + 14
+        cols["pills"] = QRect(right - 196, rect.top(), 196, rect.height())
+        right -= 196 + 14
         if show_status:
             cols["status"] = QRect(right - COL_STATUS, rect.top(), COL_STATUS, rect.height())
             right -= COL_STATUS + 10
@@ -2127,11 +2123,23 @@ class TrackDelegate(QStyledItemDelegate):
 
         hovered = bool(option.state & QStyle.State_MouseOver)
         selected = bool(option.state & QStyle.State_Selected)
-        inner = QRectF(rect).adjusted(2, 1, -2, -1)
+        inner = QRectF(rect).adjusted(1, 2, -1, -2)
         if selected:
-            _round_rect(painter, inner, 10, c["accent_soft"])
+            # 纸面 v2：选中行 = 左侧琥珀条 + 向右淡出的暖色渐变（不是整条实心色块）
+            g = QLinearGradient(inner.left(), 0.0, inner.left() + inner.width() * 0.86, 0.0)
+            c0 = QColor(c["accent_soft"])
+            c0.setAlpha(250)
+            c1 = QColor(c["accent_soft"])
+            c1.setAlpha(0)
+            g.setColorAt(0.0, c0)
+            g.setColorAt(1.0, c1)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QBrush(g))
+            painter.drawRoundedRect(inner, 4, 4)
+            bar = QRectF(inner.left() + 4, inner.center().y() - 11, 3, 22)
+            _round_rect(painter, bar, 1.5, c["accent"])
         elif hovered:
-            _round_rect(painter, inner, 10, c["hover"])
+            _round_rect(painter, inner, 4, c["hover"])
 
         show_check = bool(getattr(self.win, "select_mode", False))
         show_status = bool(getattr(self.win, "show_status", False))
@@ -2154,29 +2162,19 @@ class TrackDelegate(QStyledItemDelegate):
             else:
                 _round_outline(painter, box, 5, c["line2"], 1.5)
 
-        # 序号 / 播放键：鼠标在哪一行，哪一行就露出播放键
+        # 序号：列表只支持双击播放，行首始终显示序号（不再露出可点的播放圆钮）
         font = painter.font()
-        if hovered or selected:
-            play = QRectF(cols["no"].right() - 26, mid - 13, 26, 26)
-            _round_rect(painter, play, 13, c["accent"])
-            painter.setPen(Qt.NoPen)
-            painter.setBrush(QColor("#ffffff"))
-            tri = QPolygonF([QPointF(play.center().x() - 3.2, play.center().y() - 5.4),
-                             QPointF(play.center().x() - 3.2, play.center().y() + 5.4),
-                             QPointF(play.center().x() + 5.6, play.center().y())])
-            painter.drawPolygon(tri)
-        else:
-            font.setPixelSize(max(9, int(round(11.5 * scale))))
-            painter.setFont(font)
-            painter.setPen(QColor(c["sub2"]))
-            painter.drawText(cols["no"], Qt.AlignRight | Qt.AlignVCenter, str(index.row() + 1))
+        font.setPixelSize(max(9, int(round(11.5 * scale))))
+        painter.setFont(font)
+        painter.setPen(QColor(c["sub2"]))
+        painter.drawText(cols["no"], Qt.AlignRight | Qt.AlignVCenter, str(index.row() + 1))
 
         # 封面
         cover_rect = cols["cover"]
-        cv = self._cover(track, 38)
+        cv = self._cover(track, 40)
         painter.save()
         clip = QPainterPath()
-        clip.addRoundedRect(QRectF(cover_rect), 8, 8)
+        clip.addRoundedRect(QRectF(cover_rect), 4, 4)
         painter.setClipPath(clip)
         if cv is not None:
             painter.drawPixmap(cover_rect, cv)
@@ -2194,11 +2192,11 @@ class TrackDelegate(QStyledItemDelegate):
         # 歌名 / 歌手
         meta = cols["meta"]
         name = track.title or track.name
-        font.setPixelSize(max(10, int(round(13 * scale))))
+        font.setPixelSize(max(10, int(round(13.5 * scale))))
         font.setWeight(QFont.DemiBold)
         painter.setFont(font)
         painter.setPen(QColor(c["fg"]))
-        title_rect = QRect(meta.left(), mid - 17, meta.width(), 18)
+        title_rect = QRect(meta.left(), mid - 18, meta.width(), 20)
         elided = painter.fontMetrics().elidedText(name, Qt.ElideRight, meta.width())
         painter.drawText(title_rect, Qt.AlignLeft | Qt.AlignVCenter, elided)
         artist = track.artist or ("" if track.is_out else "未知歌手")
@@ -2207,7 +2205,7 @@ class TrackDelegate(QStyledItemDelegate):
             font.setWeight(QFont.Normal)
             painter.setFont(font)
             painter.setPen(QColor(c["sub"]))
-            artist_rect = QRect(meta.left(), mid + 2, meta.width(), 16)
+            artist_rect = QRect(meta.left(), mid + 4, meta.width(), 16)
             elided = painter.fontMetrics().elidedText(artist, Qt.ElideRight, meta.width())
             painter.drawText(artist_rect, Qt.AlignLeft | Qt.AlignVCenter, elided)
 
@@ -2216,21 +2214,32 @@ class TrackDelegate(QStyledItemDelegate):
         select_mode = getattr(self.win, "select_mode", False)
         pills = format_pills(track, view, select_mode, self.win.has_mp3(track),
                              self.win.has_flac(track), c)
-        font.setPixelSize(max(8, int(round(10 * scale))))
+        font.setPixelSize(max(8, int(round(9.5 * scale))))
         font.setWeight(QFont.DemiBold)
+        fam = font.family()
+        font.setFamily("Cascadia Mono")
+        if not QFontInfo(font).family().lower().startswith("cascadia"):
+            font.setFamily("Consolas")
         painter.setFont(font)
         pills_rect = cols["pills"]
         used = 0
         for label, soft, ink in pills:
-            w = 16 + painter.fontMetrics().horizontalAdvance(label)
+            w = 14 + painter.fontMetrics().horizontalAdvance(label)
             if used and used + 5 + w > pills_rect.width():
                 break
             px = pills_rect.left() + used + (5 if used else 0)
-            pill = QRectF(px, mid - 9.5, w, 19)
-            _round_rect(painter, pill, 5, soft)
+            pill = QRectF(px, mid - 9, w, 18)
+            try:
+                _pfg, _pbg, _pbd = pill_style(c, label)
+            except Exception:
+                _pbd = None
+            _round_rect(painter, pill, 4, soft)
+            if _pbd:
+                _round_outline(painter, pill.adjusted(0.5, 0.5, -0.5, -0.5), 4, _pbd, 1.0)
             painter.setPen(QColor(ink))
             painter.drawText(pill, Qt.AlignCenter, label)
             used = px - pills_rect.left() + w
+        font.setFamily(fam)
 
         # 大小 / 时长
         font.setPixelSize(max(9, int(round(11.5 * scale))))
@@ -2329,9 +2338,6 @@ class TrackView(QListView):
                 if cols["more"].adjusted(-4, -9, 6, 9).contains(pt):
                     self.win.track_menu(track, self.viewport().mapToGlobal(pt))
                     return
-                if event.position().x() >= cols["no"].right() - 28 and                         cols["no"].contains(QPoint(cols["no"].right() - 14, pt.y())):
-                    self.win.play_track(track)
-                    return
         super().mousePressEvent(event)
 
     def _on_menu(self, pos):
@@ -2344,15 +2350,48 @@ class TrackView(QListView):
 
 
 # -------------------- 顶部表头 --------------------
+ROUND_WINDOW_RADIUS = 14
+
+
+def apply_round_window_mask(widget, radius=ROUND_WINDOW_RADIUS):
+    """给无边框顶层窗口准备圆角（保留旧函数名）。
+
+    以前用 setMask(QRegion)：QRegion 只有「在/不在」两种像素，圆角边缘
+    必然是阶梯状的 1-bit 锯齿。这里不再设 mask：
+      · 主窗 / 沉浸页由自己的 paintEvent 用 QPainterPath.setClipPath 抗锯齿裁切；
+      · QDialog / Popup 用 WA_TranslucentBackground + QSS border-radius 抗锯齿。
+    这里只负责开启透明底、清掉旧 mask，并记下尺寸键。
+    """
+    try:
+        if widget is None or not isinstance(widget, QWidget) or not widget.isWindow():
+            return
+        w, h = int(widget.width()), int(widget.height())
+        if w < 12 or h < 12:
+            return
+        key = (w, h, int(radius))
+        if getattr(widget, "_round_mask_key", None) == key:
+            return
+        try:
+            widget.setAttribute(Qt.WA_TranslucentBackground, True)
+        except Exception:
+            pass
+        if not widget.mask().isEmpty():
+            widget.clearMask()
+        widget._round_mask_key = key
+        widget.update()
+    except Exception:
+        pass
+
+
 class ShellWidget(QWidget):
-    """主界面底层：纯底色，不再叠光晕（顶栏要保持干净）。"""
+    """主界面底层：纸面底色 + 网格 + 纸纹 + 页面卡片本体（见 _paper_v2）。"""
 
     def paintEvent(self, _ev):
-        win = self.window()
-        dark = bool(getattr(win, "is_dark", False))
-        c = PALETTE["dark" if dark else "light"]
         p = QPainter(self)
-        p.fillRect(self.rect(), QColor(c["bg"]))
+        try:
+            paint_shell(self, p)
+        finally:
+            p.end()
 
 
 class ChipButton(QAbstractButton):
@@ -2474,11 +2513,11 @@ class ChipButton(QAbstractButton):
         if self.kind == "sep":
             p.setFont(self._font(12))
             p.setPen(QColor(c["sub2"]))
-            p.drawText(self.rect(), Qt.AlignCenter, "·")
+            p.drawText(self.rect(), Qt.AlignCenter, "│")
             return
         on = self.isChecked()
         if on:
-            bg = c["accent_soft"]
+            bg = c["fg"]
         elif self.kind == "filter":
             bg = c["card"]
         elif self._hover:
@@ -2486,26 +2525,26 @@ class ChipButton(QAbstractButton):
         else:
             bg = c["chip"]
         if bg:
-            _round_rect(p, QRectF(self.rect()), 15, bg)
+            _round_rect(p, QRectF(self.rect()), 4, bg)
         if on:
-            edge = QColor(c["accent"])
+            edge = QColor(c["fg"])
             edge.setAlphaF(0.38)
-            _round_outline(p, QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 15, edge, 1)
+            _round_outline(p, QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 4, edge, 1)
         elif self.kind == "filter":
-            _round_outline(p, QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 15, c["line"], 1)
+            _round_outline(p, QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 4, c["line"], 1)
         if self.kind == "chip" and self.select_mode:
             self._paint_check(p, c, on)
         x = 37 if (self.kind == "chip" and self.select_mode) else 13
         mid = self.rect().center().y()
         p.setFont(self._font(12, QFont.DemiBold if on else QFont.Normal))
-        p.setPen(QColor(c["accent"] if on else c["sub"]))
+        p.setPen(QColor(c["page"] if on else c["sub"]))
         fm = p.fontMetrics()
         p.drawText(QRect(x, mid - 10, self.width() - x - 13, 20),
                    Qt.AlignLeft | Qt.AlignVCenter, self.text())
         x += fm.horizontalAdvance(self.text()) + 7
         if self.count is not None:
             p.setFont(self._font(11.5, QFont.DemiBold))
-            p.setPen(QColor(c["accent"] if on else c["fg2"]))
+            p.setPen(QColor(c["page"] if on else c["fg2"]))
             p.drawText(QRect(x, mid - 10, 40, 20),
                        Qt.AlignLeft | Qt.AlignVCenter, str(self.count))
         if self.kind == "chip" and self.select_mode:
@@ -2583,6 +2622,7 @@ class FilterPopup(QFrame):
         self.win = window
         self.setObjectName("filterPop")
         self.setWindowFlags(Qt.Popup | Qt.FramelessWindowHint)
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setFixedWidth(268)
         lay = QVBoxLayout(self)
@@ -2799,10 +2839,11 @@ class GlyphButton(QAbstractButton):
     """顶栏小图标按钮：星标 / 支持作者，圆角底 + 自绘图形。"""
 
     COLORS = {
-        "star": {"light": ("#8a8578", "#a8761a", "#fdf6e8"),
-                 "dark": ("#a9aaac", "#ffc533", "#241d0e")},
-        "heart": {"light": ("#8a8578", "#c0405f", "#fdeef1"),
-                  "dark": ("#a9aaac", "#ff8fa8", "#241014")},
+        # 星标 = 明黄、支持作者 = 珊瑚红；base 为常态填充色，active 为悬停色。
+        "star": {"light": ("#DDA12B", "#C68A19", "#FBEFD0"),
+                 "dark": ("#F2BD4A", "#FFD166", "#2D2410")},
+        "heart": {"light": ("#D4514C", "#BC3F3B", "#FBE8E5"),
+                  "dark": ("#FF857A", "#FFA196", "#2C1616")},
         "trash": {"light": ("#8a8578", "#cf2d56", "#fbe9ee"),
                   "dark": ("#a9aaac", "#ff6161", "#2a1618")},
     }
@@ -2864,23 +2905,15 @@ class GlyphButton(QAbstractButton):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        bg_path = QPainterPath()
-        bg_path.addRoundedRect(rect, 10, 10)
-        p.fillPath(bg_path, QColor(soft if self._hover else ("#121212" if dark else "#fafaf7")))
-        border = QColor(active if self._hover else ("#242728" if dark else "#e6e5e0"))
-        pen = QPen(border)
-        pen.setWidthF(1.0)
-        p.setPen(pen)
-        p.setBrush(Qt.NoBrush)
-        p.drawPath(bg_path)
-
+        if self._hover:
+            bg_path = QPainterPath()
+            bg_path.addRoundedRect(rect, 8, 8)
+            p.fillPath(bg_path, QColor(soft))
         color = QColor(active if self._hover else base)
         cx, cy = self.width() / 2.0, self.height() / 2.0
         r = min(self.width(), self.height()) * 0.27
         shape = self._shape(cx, cy, r)
-        if self._hover and self.kind != "trash":
-            p.fillPath(shape, color)
-        else:
+        if self.kind == "trash":
             sp = QPen(color)
             sp.setWidthF(1.35)
             sp.setJoinStyle(Qt.RoundJoin)
@@ -2888,7 +2921,17 @@ class GlyphButton(QAbstractButton):
             p.setPen(sp)
             p.setBrush(Qt.NoBrush)
             p.drawPath(shape)
-
+        else:
+            # 默认就是实心：上方一点高光、下方一点点压暗，避免纯色像贴图。
+            grad = QLinearGradient(0, cy - r, 0, cy + r)
+            grad.setColorAt(0.0, QColor(color).lighter(114))
+            grad.setColorAt(0.58, color)
+            grad.setColorAt(1.0, QColor(color).darker(108))
+            sp = QPen(QColor(color).darker(118), 0.9)
+            sp.setJoinStyle(Qt.RoundJoin)
+            p.setPen(sp)
+            p.setBrush(QBrush(grad))
+            p.drawPath(shape)
 
 class PlayerButton(QAbstractButton):
     """自绘播放器按钮：中间是圆的播放/暂停，两侧是上一首/下一首。"""
@@ -3043,7 +3086,9 @@ class LyricPanel(QWidget):
         super().__init__(parent)
         self.setAttribute(Qt.WA_StyledBackground, False)
         # 逐字扫过：line 只按行切换，karaoke 每 33ms 按播放位置重画当前行
-        self.lyric_style = "line"
+        self.lyric_style = "line"          # effective style currently rendered
+        self._requested_style = "line"     # style chosen by the user (may be karaoke without qrc)
+        self._has_qrc = False              # True only after a real QRC word map has been loaded
         self._now_ms = 0
         # 扫过进度原来每 48ms 才跳一格（播放器 position 的刷新间隔），
         # 现在改成「收到位置信号时记锚点，之后按墙上时钟外推」，
@@ -3147,6 +3192,9 @@ class LyricPanel(QWidget):
             pix = QPixmap(cover_path)
             if not pix.isNull():
                 self.cover = pix
+        self._qrc_map = {}
+        self._has_qrc = False
+        self._refresh_style()
         self._fade_in(220)
         self.update()
         win = self.window()
@@ -3169,6 +3217,7 @@ class LyricPanel(QWidget):
         self.trans = list(tr or [])
         self._tr_map = {}
         self._qrc_map = {}
+        self._has_qrc = False
         for item in self.trans:
             try:
                 self._tr_map[int(item[0])] = item[1]
@@ -3184,6 +3233,7 @@ class LyricPanel(QWidget):
         self._last_signal_at = 0.0
         self._smooth_ms = 0.0
         self._cur_rect = QRectF()
+        self._refresh_style()
         self._fade_in(200)
         self.update()
         self._sync_timer()
@@ -3209,6 +3259,10 @@ class LyricPanel(QWidget):
             return
         self.set_lyrics(lines, trans)
         self._qrc_map = words_map
+        self._has_qrc = True
+        self._refresh_style()
+        self.update()
+        self._sync_timer()
 
     def current_line(self):
         """当前这句的 (原文, 译文)；没有歌词或还没唱到返回两个空串。"""
@@ -3287,8 +3341,15 @@ class LyricPanel(QWidget):
             return
         self.update(r.adjusted(-6, -6, 6, 6).toRect())
 
+    def _refresh_style(self):
+        """The user can ask for 逐字 even when this song has no QRC file.
+        In that case we always fall back to the normal LRC and scroll line by line."""
+        req = getattr(self, "_requested_style", "line")
+        self.lyric_style = "karaoke" if (req == "karaoke" and getattr(self, "_has_qrc", False)) else "line"
+
     def set_style(self, style):
-        self.lyric_style = "karaoke" if style == "karaoke" else "line"
+        self._requested_style = "karaoke" if style == "karaoke" else "line"
+        self._refresh_style()
         self.update()
         self._sync_timer()
 
@@ -3328,8 +3389,9 @@ class LyricPanel(QWidget):
 
     def _paint_karaoke(self, p, rect, text, alpha, start_ms, end_ms=None):
         """当前行：未唱色铺满，再按播放进度裁出已唱部分画前景色。"""
-        off = QColor(LYRIC_COLORS.get("off") or "#ffffff")
-        off.setAlphaF(max(0.0, min(1.0, 0.57 * alpha)))
+        st = self._stage_colors()
+        off = QColor(st["sub"])
+        off.setAlphaF(max(0.0, min(1.0, 0.82 * alpha)))
         p.setPen(off)
         p.drawText(rect, Qt.AlignLeft | Qt.AlignVCenter, text)
         text = text or ""
@@ -3351,7 +3413,7 @@ class LyricPanel(QWidget):
             x += frac * fm.horizontalAdvance(text[k])
         if x <= 0.5:
             return
-        on = QColor(LYRIC_COLORS.get("on") or "#6aa8ff")
+        on = QColor(st["accent"])
         on.setAlphaF(max(0.0, min(1.0, alpha)))
         p.save()
         p.setClipRect(QRectF(rect.left(), rect.top(), x, rect.height()))
@@ -3361,8 +3423,9 @@ class LyricPanel(QWidget):
 
     def _paint_qrc(self, p, rect, text, alpha, words):
         """逐字版扫过：每个字按自己的起止时间推进，字内仍然连续扫。"""
-        off = QColor(LYRIC_COLORS.get("off") or "#ffffff")
-        off.setAlphaF(max(0.0, min(1.0, 0.57 * alpha)))
+        st = self._stage_colors()
+        off = QColor(st["sub"])
+        off.setAlphaF(max(0.0, min(1.0, 0.82 * alpha)))
         p.setPen(off)
         p.drawText(rect, Qt.AlignLeft | Qt.AlignVCenter, text)
         if not words:
@@ -3388,7 +3451,7 @@ class LyricPanel(QWidget):
         total = float(fm.horizontalAdvance(text))
         if total > 0:
             x = min(x, max(1.0, total))
-        on = QColor(LYRIC_COLORS.get("on") or "#6aa8ff")
+        on = QColor(st["accent"])
         on.setAlphaF(max(0.0, min(1.0, alpha)))
         p.save()
         p.setClipRect(QRectF(rect.left(), rect.top(), x, rect.height()))
@@ -3399,20 +3462,94 @@ class LyricPanel(QWidget):
     # ================= 播放页 =================
 
     def _play_metrics(self):
-        """播放页的几何：左栏封面 + 右侧歌词，整块垂直居中。"""
+        """沉浸页版式：满窗不铺网格纸，顶部细工具条 → 左封面 / 右歌词。"""
         w = max(640, self.width())
         h = max(460, self.height())
-        pad = int(max(44, min(84, w * 0.059)))
-        cover = int(min(316, h * 0.42))
-        gap = 60
-        left_w = cover + 44
-        right_x = pad + left_w + gap
-        block_h = (cover + 26 + 40 + 8 + 22 + 12 + 24 + 24 + 4 + 10 + 16
-                   + 16 + 38)
-        top = int(max(20, (h - block_h) / 2))
-        return dict(w=w, h=h, pad=pad, cover=cover, left_w=left_w, gap=gap,
-                    right_x=right_x, right_w=max(240, w - right_x - pad),
-                    top=top, block_h=block_h)
+        mx = my = 0
+        sheet = QRectF(0, 0, w, h)
+        inner = int(max(30, round(w * 0.036)))
+        head_h = int(max(56, round(h * 0.07)))
+        top = int(head_h + max(16, h * 0.028))
+        cover = int(max(190, min(h * 0.36, w * 0.30, 380)))
+        bottom = int(sheet.bottom() - inner)
+        center_y = int((top + bottom) * 0.5)
+        # 左侧整列在顶栏和底部内边距之间垂直居中：封面太高会让重心全吊在上半屏。
+        hint_on = (getattr(self, "_requested_style", getattr(self, "lyric_style", "line")) == "karaoke"
+                   and not getattr(self, "_has_qrc", False))
+        avail_h = bottom - top
+        block_h = cover + 274 + (24 if hint_on else 0)
+        # 逐字回退提示占 24px；在 1060×620 这类小窗里先把封面收一点，
+        # 让整列仍完整落在顶栏与底边之间，而不是把提示挤出画面。
+        if block_h > avail_h:
+            cover = max(190, cover - (block_h - avail_h))
+            block_h = cover + 274 + (24 if hint_on else 0)
+        left_x = inner
+        gap = int(max(46, round(w * 0.055)))
+        right_x = left_x + cover + gap
+        right_w = int(sheet.right() - inner - right_x)
+        left_top = top + max(0, int((avail_h - block_h) // 2))
+        return dict(w=w, h=h, pad=left_x, cover=cover, left_w=cover, gap=gap,
+                    right_x=right_x, right_w=right_w, top=top, left_top=left_top, bottom=bottom,
+                    center_y=center_y, sheet=sheet, mx=mx, my=my, inner=inner,
+                    head_h=head_h)
+
+    def _stage_colors(self):
+        """沉浸歌词页的深色舞台：底色与强调色取自当前封面。
+
+        主界面仍按浅/深主题走；这里始终保留暗场，浅色主题下也不变白。
+        封面是灰阶、取不到色时退回深色主题的琥珀色。
+        """
+        cover = getattr(self, "cover", None)
+        key = cover.cacheKey() if cover is not None else None
+        cached = getattr(self, "_stage_cache", None)
+        if cached is not None and getattr(self, "_stage_key", None) == key:
+            return cached
+        base = dict(PALETTE["dark"])
+        base.update({"fg": "#F4EFE6", "fg2": "#D3CEC3",
+                     "sub": "#A29D93", "sub2": "#7E7A72"})
+        h = None
+        if cover is not None and not cover.isNull():
+            try:
+                img = cover.toImage().scaled(48, 48, Qt.IgnoreAspectRatio, Qt.SmoothTransformation).convertToFormat(QImage.Format_RGB32)
+                sx = sy = sw = ss = vv = 0.0
+                for y in range(0, 48, 2):
+                    for x in range(0, 48, 2):
+                        col = QColor(img.pixel(x, y))
+                        hh, satu, val = colorsys.rgb_to_hsv(col.redF(), col.greenF(), col.blueF())
+                        if val < 0.12 or satu < 0.10:
+                            continue
+                        w = satu * min(1.0, 0.25 + val)
+                        sx += math.cos(2 * math.pi * hh) * w
+                        sy += math.sin(2 * math.pi * hh) * w
+                        sw += w
+                        ss += satu * w
+                        vv += val * w
+                if sw > 1e-4:
+                    h = (math.atan2(sy, sx) / (2 * math.pi)) % 1.0
+                    satu = min(1.0, max(0.0, ss / sw))
+                    val = min(1.0, max(0.0, vv / sw))
+            except Exception:
+                h = None
+        if h is not None:
+            def hsv(hh, ss_, vv_):
+                return QColor.fromHsvF(hh, max(0.0, min(1.0, ss_)), max(0.0, min(1.0, vv_))).name()
+            sat = max(0.30, min(0.92, satu))
+            base["bg"] = hsv(h, min(0.42, sat * 0.55), 0.075)
+            base["page"] = hsv(h, min(0.40, sat * 0.50), 0.125)
+            base["panel"] = hsv(h, min(0.38, sat * 0.48), 0.145)
+            base["card2"] = hsv(h, min(0.36, sat * 0.46), 0.185)
+            base["chip"] = hsv(h, min(0.36, sat * 0.46), 0.175)
+            base["hover"] = hsv(h, min(0.36, sat * 0.46), 0.20)
+            base["line"] = hsv(h, min(0.32, sat * 0.40), 0.255)
+            base["line2"] = hsv(h, min(0.32, sat * 0.42), 0.335)
+            base["accent"] = hsv(h, max(0.48, min(0.92, sat * 0.92)), 0.93)
+            base["accent2"] = hsv(h, max(0.34, min(0.80, sat * 0.65)), 0.98)
+            base["accent_soft"] = hsv(h, min(0.55, sat * 0.55), 0.23)
+            base["accent_line"] = hsv(h, min(0.5, sat * 0.6), 0.47)
+            base["sel"] = base["accent_soft"]
+        self._stage_cache = base
+        self._stage_key = key
+        return base
 
     def _paint_backdrop(self, p, rect):
         """封面放大糊成底，再压一层径向暗角 —— 越靠边越黑，字才压得住。
@@ -3421,13 +3558,14 @@ class LyricPanel(QWidget):
         不再重复做两次 SmoothTransformation 缩放和渐变重绘。
         """
         dpr = self.devicePixelRatioF()
-        key = (int(rect.width()), int(rect.height()), id(self.cover), round(dpr, 2))
+        key = (int(rect.width()), int(rect.height()), self.cover.cacheKey() if self.cover is not None else 0, round(dpr, 2),
+               bool(getattr(self.window(), 'is_dark', False)))
         pix = getattr(self, "_bg_cache", None)
         if pix is None or getattr(self, "_bg_key", None) != key:
             pix = QPixmap(max(1, int(rect.width() * dpr)),
                           max(1, int(rect.height() * dpr)))
             pix.setDevicePixelRatio(dpr)
-            pix.fill(QColor("#07070a"))
+            pix.fill(QColor(self._stage_colors()["bg"]))
             bp = QPainter(pix)
             try:
                 self._paint_backdrop_raw(bp, QRectF(0, 0, rect.width(), rect.height()))
@@ -3440,74 +3578,62 @@ class LyricPanel(QWidget):
         p.restore()
 
     def _paint_backdrop_raw(self, p, rect):
-        """真正画底：封面放大糊化 + 径向暗角。"""
+        """满窗口的深色舞台：底色 + 封面主色晕 + 纸纹，不画外页网格/内嵌纸片。"""
+        c = self._stage_colors()
+        w, h = int(rect.width()), int(rect.height())
         p.save()
-        p.setRenderHint(QPainter.SmoothPixmapTransform, True)
-        p.fillRect(rect, QColor("#07070a"))
-        src = self.cover
-        if src is not None and not src.isNull():
-            small = src.scaled(24, 24, Qt.KeepAspectRatioByExpanding,
-                               Qt.SmoothTransformation)
-            big = small.scaled(int(rect.width() * 1.16), int(rect.height() * 1.16),
-                               Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
-            dx = rect.left() - (big.width() - rect.width()) // 2
-            dy = rect.top() - (big.height() - rect.height()) // 2
-            p.setOpacity(0.42)
-            p.drawPixmap(dx, dy, big)
-            p.setOpacity(1.0)
-        g = QRadialGradient(QPointF(rect.width() * 0.46, rect.height() * 0.42),
-                            max(rect.width(), rect.height()) * 0.82)
-        g.setColorAt(0.0, QColor(0, 0, 0, 88))
-        g.setColorAt(0.62, QColor(0, 0, 0, 172))
-        g.setColorAt(1.0, QColor(0, 0, 0, 232))
-        p.fillRect(rect, QBrush(g))
-        p.fillRect(rect, QColor(4, 4, 7, 132))
+        p.setRenderHint(QPainter.Antialiasing, True)
+        p.fillRect(rect, QColor(c["bg"]))
+        _ac = QColor(c["accent"])
+        washes = ((0.84, -0.08, 960, 520, (_ac.red(), _ac.green(), _ac.blue(), 30)),
+                  (-0.06, 1.04, 780, 560, (_ac.red(), _ac.green(), _ac.blue(), 12)))
+        for fx, fy, sw, sh, rgba in washes:
+            g = QRadialGradient(QPointF(w * fx, h * fy), max(sw, sh) / 2.0)
+            g.setColorAt(0.0, QColor(*rgba))
+            g.setColorAt(1.0, QColor(rgba[0], rgba[1], rgba[2], 0))
+            g.setSpread(QRadialGradient.PadSpread)
+            p.fillRect(rect, QBrush(g))
+        gp = grain_pixmap(True)
+        p.save()
+        p.setOpacity(0.5)
+        p.drawTiledPixmap(0, 0, w, h, gp)
+        p.restore()
         p.restore()
 
     def _pill_size(self, p, label, height=24):
-        f = p.font()
-        f.setPointSizeF(9.0)
+        f = QFont(self.font())
+        f.setPixelSize(max(9, int(height * 0.48)))
         f.setWeight(QFont.DemiBold)
+        f.setFamily("Consolas")
         p.setFont(f)
-        return 18 + p.fontMetrics().horizontalAdvance(label)
+        return 14 + p.fontMetrics().horizontalAdvance(label)
 
     def _draw_pills(self, p, track, x, y, height=24):
-        """歌名下面那排格式胶囊：能播的格式都给，当前在播的那个亮一点。"""
+        """歌名下面那排格式胶囊：沿用主界面的五种低饱和语义色和描边。"""
         win = self.window()
+        c = self._stage_colors()
         items = []
         try:
             files = win.format_files(track) if track is not None else []
         except Exception:
             files = []
-        cur_ext = ""
-        try:
-            cur_ext = os.path.splitext(win.player.current_path() or "")[1].lower()
-        except Exception:
-            cur_ext = ""
-        for key, path, _size in files:
+        for key, _path, _size in files:
             label = key.upper()
-            on = bool(cur_ext) and cur_ext == os.path.splitext(path)[1].lower()
-            items.append((label, on))
+            if label not in items:
+                items.append(label)
         if not items:
-            items = [("MFLAC", False)]
+            items = ["MFLAC"]
         p.save()
         p.setRenderHint(QPainter.Antialiasing, True)
-        gap = 6
-        rects = []
-        for label, on in items:
+        for label in items:
             w = self._pill_size(p, label, height)
-            rects.append((QRectF(x, y, w, height), label, on))
-            x += w + gap
-        for r, label, on in rects:
-            path = QPainterPath()
-            path.addRoundedRect(r, height / 2.0, height / 2.0)
-            p.fillPath(path, QColor(255, 255, 255, 40 if on else 16))
-            f = p.font()
-            f.setPointSizeF(9.0)
-            f.setWeight(QFont.DemiBold)
-            p.setFont(f)
-            p.setPen(QColor(255, 255, 255, 235 if on else 160))
-            p.drawText(r, Qt.AlignCenter, label)
+            fg, bg, bd = pill_style(PALETTE["dark"], label)
+            p.setPen(QPen(QColor(bd), 1))
+            p.setBrush(QColor(bg))
+            p.drawRoundedRect(QRectF(x, y, w, height), 4, 4)
+            p.setPen(QColor(fg))
+            p.drawText(QRectF(x, y, w, height), Qt.AlignCenter, label)
+            x += w + 5
         p.restore()
         return x
 
@@ -3524,6 +3650,7 @@ class LyricPanel(QWidget):
         return self._cover_cache
 
     def _draw_cover(self, p, rect, radius=18):
+        c = self._stage_colors()
         p.save()
         p.setRenderHint(QPainter.Antialiasing, True)
         # 自绘阴影：不挂 QGraphicsDropShadowEffect，免得 grab / 缩放出岔子
@@ -3540,18 +3667,19 @@ class LyricPanel(QWidget):
             p.drawPixmap(rect.toRect(), pix)
         else:
             grad = QLinearGradient(rect.topLeft(), rect.bottomRight())
-            grad.setColorAt(0.0, QColor(28, 28, 34))
-            grad.setColorAt(1.0, QColor(46, 46, 56))
+            grad.setColorAt(0.0, QColor(c["card2"]))
+            grad.setColorAt(1.0, QColor(c["accent_soft"]))
             p.fillRect(rect, grad)
             f = p.font()
             f.setPointSizeF(26)
             p.setFont(f)
-            p.setPen(QColor(255, 255, 255, 90))
+            p.setPen(QColor(c["sub"]))
             p.drawText(rect, Qt.AlignCenter, "\u266a")
         p.restore()
 
     def _draw_controls(self, p, areas):
         win = self.window()
+        c = self._stage_colors()
         playing = False
         try:
             playing = win.player.is_playing()
@@ -3559,14 +3687,12 @@ class LyricPanel(QWidget):
             playing = False
         p.save()
         p.setRenderHint(QPainter.Antialiasing, True)
-        # 上一首 / 下一首：白色描边三角
         for kind in ("prev", "next"):
             r = areas[kind]
             cx, cy = r.center().x(), r.center().y()
-            s = r.height() * 0.26
-            col = QColor(255, 255, 255, 220)
+            s = r.height() * 0.24
             p.setPen(Qt.NoPen)
-            p.setBrush(col)
+            p.setBrush(QColor(c["fg2"]))
             if kind == "prev":
                 bar_x, base_x, tip_x = cx - s * 1.05, cx + s * 0.72, cx - s * 0.42
             else:
@@ -3578,17 +3704,16 @@ class LyricPanel(QWidget):
             path.lineTo(base_x, cy + s)
             path.closeSubpath()
             p.drawPath(path)
-        # 播放 / 暂停：跟主界面播放条同一套 —— 实心强调色圆 + 反色图标
+        # main play button: accent circle + page-colour glyph
         r = areas["play"]
-        win_pal = PALETTE["dark" if getattr(win, "is_dark", False) else "light"]
         hot = getattr(self, "_hot", None) == "play"
         p.setPen(Qt.NoPen)
         p.setOpacity(0.86 if hot else 1.0)
-        p.setBrush(QColor(win_pal["accent"]))
+        p.setBrush(QColor(c["accent"]))
         p.drawEllipse(r.center(), r.width() / 2.0, r.height() / 2.0)
         p.setOpacity(1.0)
         cx, cy = r.center().x(), r.center().y()
-        p.setBrush(QColor(win_pal["panel"]))
+        p.setBrush(QColor(c["page"]))
         if playing:
             bw = r.width() * 0.11
             p.drawRoundedRect(QRectF(cx - bw * 2.4, cy - r.height() * 0.15, bw, r.height() * 0.3), bw / 2, bw / 2)
@@ -3601,12 +3726,13 @@ class LyricPanel(QWidget):
             path.lineTo(cx - s * 0.7, cy + s)
             path.closeSubpath()
             p.drawPath(path)
-        # 格式按钮
+        # format button
         fr = areas["fmt"]
         path = QPainterPath()
-        path.addRoundedRect(fr, 8, 8)
-        p.setPen(Qt.NoPen)
-        p.fillPath(path, QColor(255, 255, 255, 22))
+        path.addRoundedRect(fr, 4, 4)
+        p.setPen(QPen(QColor(c["line"]), 1))
+        p.setBrush(QColor(c["panel"]))
+        p.drawPath(path)
         label = "MP3"
         try:
             cur = (win.fmt_btn.text() or "").replace("\u25be", "").strip()
@@ -3615,59 +3741,176 @@ class LyricPanel(QWidget):
         except Exception:
             pass
         f = p.font()
-        f.setPointSizeF(10.0)
+        f.setPixelSize(11)
+        f.setWeight(QFont.DemiBold)
         p.setFont(f)
-        p.setPen(QColor(255, 255, 255, 205))
+        p.setPen(QColor(c["fg2"]))
         p.drawText(fr.adjusted(0, 0, -14, 0), Qt.AlignCenter, label)
-        p.setPen(QPen(QColor(255, 255, 255, 170), 1.4))
+        p.setPen(QPen(QColor(c["sub"]), 1.4))
         cx2, cy2 = fr.right() - 11, fr.center().y()
         p.drawLine(QPointF(cx2 - 3, cy2 - 1.6), QPointF(cx2, cy2 + 1.4))
         p.drawLine(QPointF(cx2 + 3, cy2 - 1.6), QPointF(cx2, cy2 + 1.4))
-
-        # 播放顺序（顺序 / 随机，点一下切）
+        # play order
         orr = areas.get("order")
         if orr is not None:
             path = QPainterPath()
-            path.addRoundedRect(orr, 8, 8)
+            path.addRoundedRect(orr, 4, 4)
             hot_order = getattr(self, "_hot", None) == "order"
-            p.setPen(Qt.NoPen)
-            p.fillPath(path, QColor(255, 255, 255, 40 if hot_order else 22))
+            p.setPen(QPen(QColor(c["line2"] if hot_order else c["line"]), 1))
+            p.setBrush(QColor(c["chip"] if hot_order else c["panel"]))
+            p.drawPath(path)
             seq = "顺序"
             try:
                 seq = "随机" if win.player.shuffle() else "顺序"
             except Exception:
                 pass
-            f.setPointSizeF(10.0)
             p.setFont(f)
-            p.setPen(QColor(255, 255, 255, 205))
+            p.setPen(QColor(c["fg2"]))
             p.drawText(orr, Qt.AlignCenter, seq)
+        p.restore()
+
+    def _draw_style_switch(self, p, x, y):
+        """逐行/逐字模式切换：和格式、顺序一起收进左下控件区。"""
+        c = self._stage_colors()
+        sw, sh = 112, 28
+        swr = QRectF(x, y, sw, sh)
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing, True)
+        p.setRenderHint(QPainter.TextAntialiasing, True)
+        path = QPainterPath()
+        path.addRoundedRect(swr, 4, 4)
+        p.setBrush(QColor(c["panel"]))
+        p.setPen(QPen(QColor(c["line"]), 1))
+        p.drawPath(path)
+        req = getattr(self, "_requested_style", getattr(self, "lyric_style", "line"))
+        for i, (label, key, st) in enumerate((("逐行", "style_line", "line"),
+                                               ("逐字", "style_karaoke", "karaoke"))):
+            r = QRectF(swr.left() + i * sw / 2.0, swr.top(), sw / 2.0, sh)
+            active = (req == st)
+            hot = getattr(self, "_hot", None) == key
+            if active:
+                pp = QPainterPath()
+                pp.addRoundedRect(r.adjusted(2, 2, -2, -2), 4, 4)
+                p.fillPath(pp, QColor(c["accent"]))
+            elif hot:
+                pp = QPainterPath()
+                pp.addRoundedRect(r.adjusted(2, 2, -2, -2), 4, 4)
+                p.fillPath(pp, QColor(c["hover"]))
+            fx = QFont(self.font())
+            fx.setPixelSize(11)
+            fx.setWeight(QFont.Bold if active else QFont.DemiBold)
+            p.setFont(fx)
+            p.setPen(QColor(c["page"] if active else c["fg2"]))
+            p.drawText(r, Qt.AlignCenter, label)
+            self._areas[key] = r
+        if req == "karaoke" and not getattr(self, "_has_qrc", False):
+            fh = QFont(self.font())
+            fh.setPixelSize(11)
+            p.setFont(fh)
+            p.setPen(QColor(c["warn"]))
+            p.drawText(QRectF(x, y + sh + 6, 260, 18),
+                       Qt.AlignLeft | Qt.AlignVCenter, "暂无逐字歌词 · 已按逐行显示")
+        p.restore()
+
+    def _draw_header(self, p, m):
+        """满窗沉浸页的顶部细工具条：左箭头返回，右侧最小化/最大化/关闭。"""
+        c = self._stage_colors()
+        win = self.window()
+        sheet = m["sheet"]
+        left = sheet.left() + m["inner"]
+        right = sheet.right() - m["inner"]
+        cy = sheet.top() + m["head_h"] / 2.0
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing, True)
+        p.setRenderHint(QPainter.TextAntialiasing, True)
+
+        # 左上：一个小箭头 = 回到曲库
+        back = QRectF(left - 8, cy - 16, 34, 32)
+        hot_back = getattr(self, "_hot", None) == "back"
+        if hot_back:
+            bp = QPainterPath()
+            bp.addRoundedRect(back, 5, 5)
+            p.fillPath(bp, QColor(c["chip"]))
+        pen = QPen(QColor(c["accent"] if hot_back else c["fg2"]), 1.9)
+        pen.setCapStyle(Qt.RoundCap)
+        pen.setJoinStyle(Qt.RoundJoin)
+        p.setPen(pen)
+        cx, c0 = back.center().x(), back.center().y()
+        p.drawLine(QPointF(cx + 5, c0), QPointF(cx - 5, c0))
+        p.drawLine(QPointF(cx - 5, c0), QPointF(cx - 0.5, c0 - 4.5))
+        p.drawLine(QPointF(cx - 5, c0), QPointF(cx - 0.5, c0 + 4.5))
+        self._areas["back"] = back
+
+        # 右上：窗口三个按钮（和主窗顶栏同一套字形/节奏）
+        bw, bh = 32, 28
+        close = QRectF(right - bw, cy - bh / 2.0, bw, bh)
+        maxr = QRectF(close.left() - bw, close.top(), bw, bh)
+        minr = QRectF(close.left() - bw * 2, close.top(), bw, bh)
+        self._areas["win_min"] = minr
+        self._areas["win_max"] = maxr
+        self._areas["win_close"] = close
+        hot = getattr(self, "_hot", None)
+        for key, r in (("win_min", minr), ("win_max", maxr), ("win_close", close)):
+            if hot == key:
+                rp = QPainterPath()
+                rp.addRoundedRect(r, 5, 5)
+                p.fillPath(rp, QColor(c["fail"] if key == "win_close" else c["chip"]))
+        for key, r, colr in (("win_min", minr, c["fg2"]), ("win_max", maxr, c["fg2"]),
+                             ("win_close", close, c["fail"] if hot == "win_close" else c["fg2"])):
+            cx, c0 = r.center().x(), r.center().y()
+            pen = QPen(QColor(colr), 1.5)
+            pen.setCapStyle(Qt.RoundCap)
+            pen.setJoinStyle(Qt.RoundJoin)
+            p.setPen(pen)
+            if key == "win_min":
+                p.drawLine(QPointF(cx - 5, c0), QPointF(cx + 5, c0))
+            elif key == "win_max":
+                try:
+                    maximized = win.isMaximized()
+                except Exception:
+                    maximized = False
+                if maximized:
+                    p.drawRoundedRect(QRectF(cx - 5, c0 - 3, 8, 8), 1, 1)
+                    p.drawLine(QPointF(cx - 3, c0 - 3), QPointF(cx - 3, c0 - 5))
+                    p.drawLine(QPointF(cx - 3, c0 - 5), QPointF(cx + 5, c0 - 5))
+                    p.drawLine(QPointF(cx + 5, c0 - 5), QPointF(cx + 5, c0 + 3))
+                else:
+                    p.drawRoundedRect(QRectF(cx - 5, c0 - 5, 10, 10), 1.5, 1.5)
+            else:
+                p.drawLine(QPointF(cx - 4, c0 - 4), QPointF(cx + 4, c0 + 4))
+                p.drawLine(QPointF(cx + 4, c0 - 4), QPointF(cx - 4, c0 + 4))
+        # 顶栏和内容之间只留一条细分隔线
+        p.setPen(QPen(QColor(c["line"]), 1))
+        p.drawLine(QPointF(left, sheet.top() + m["head_h"] - 1), QPointF(right, sheet.top() + m["head_h"] - 1))
         p.restore()
 
     def _draw_left(self, p, m, areas):
         win = self.window()
-        pad, top, cover = m["pad"], m["top"], m["cover"]
+        c = self._stage_colors()
+        pad, top, cover = m["pad"], m["left_top"], m["cover"]
         p.save()
         p.setRenderHint(QPainter.Antialiasing, True)
+        p.setRenderHint(QPainter.TextAntialiasing, True)
         self._draw_cover(p, QRectF(pad, top, cover, cover))
-        y = top + cover + 26
+        y = top + cover + 24
         f = p.font()
-        f.setPointSizeF(22.0)
+        f.setPixelSize(30)
         f.setWeight(QFont.Bold)
         p.setFont(f)
-        p.setPen(QColor(255, 255, 255, 246))
+        p.setPen(QColor(c["fg"]))
         p.drawText(QRectF(pad, y, m["left_w"], 40), Qt.AlignLeft | Qt.AlignVCenter,
-                   self.title or "\u672a\u5728\u64ad\u653e")
+                   self.title or "未在播放")
         y += 40 + 8
-        f.setPointSizeF(10.5)
+        f.setPixelSize(14)
         f.setWeight(QFont.Normal)
         p.setFont(f)
-        p.setPen(QColor(255, 255, 255, 158))
+        p.setPen(QColor(c["sub"]))
         p.drawText(QRectF(pad, y, m["left_w"], 22), Qt.AlignLeft | Qt.AlignVCenter,
                    self.artist or "")
         y += 22 + 12
         self._draw_pills(p, getattr(win, "_current_track", None), pad, y)
-        y += 24 + 24
-        # 细进度条
+        y += 24 + 20
+        # slim progress bar
         dur = 1
         pos = 0
         try:
@@ -3679,20 +3922,20 @@ class LyricPanel(QWidget):
         track = QRectF(pad, y, cover, 4)
         path = QPainterPath()
         path.addRoundedRect(track, 2, 2)
-        p.fillPath(path, QColor(255, 255, 255, 58))
+        p.fillPath(path, QColor(c["line"]))
         if ratio > 0:
             fill = QRectF(pad, y, max(4.0, cover * ratio), 4)
             path = QPainterPath()
             path.addRoundedRect(fill, 2, 2)
-            p.fillPath(path, QColor(255, 255, 255, 240))
+            p.fillPath(path, QColor(c["accent"]))
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(255, 255, 255, 250))
-        p.drawEllipse(QPointF(pad + cover * ratio, y + 2), 4.0, 4.0)
+        p.setBrush(QColor(c["accent"]))
+        p.drawEllipse(QPointF(pad + cover * ratio, y + 2), 4.5, 4.5)
         areas["seek"] = QRectF(pad, y - 8, cover, 20)
         y += 4 + 10
-        f.setPointSizeF(8.5)
+        f.setPixelSize(11)
         p.setFont(f)
-        p.setPen(QColor(255, 255, 255, 150))
+        p.setPen(QColor(c["sub"]))
         pos_text = format_time(pos / 1000.0) if pos > 0 else "0:00"
         dur_text = format_time(dur / 1000.0) if dur > 0 else "0:00"
         p.drawText(QRectF(pad, y, 60, 16), Qt.AlignLeft | Qt.AlignVCenter, pos_text)
@@ -3702,9 +3945,12 @@ class LyricPanel(QWidget):
         areas["prev"] = QRectF(pad, y + 3, 32, 32)
         areas["play"] = QRectF(pad + 62, y, 38, 38)
         areas["next"] = QRectF(pad + 124, y + 3, 32, 32)
-        areas["fmt"] = QRectF(pad + 188, y + 5, 84, 28)
-        areas["order"] = QRectF(pad + 280, y + 5, 68, 28)
+        # 第二排：格式 / 播放顺序 / 歌词模式统一收进左下，坐标按封面列宽走，不侵入右侧歌词。
+        ry = y + 50
+        areas["fmt"] = QRectF(pad, ry, 76, 28)
+        areas["order"] = QRectF(pad + 83, ry, 60, 28)
         self._draw_controls(p, areas)
+        self._draw_style_switch(p, pad + 151, ry)
         p.restore()
 
     def paintEvent(self, event):
@@ -3714,16 +3960,22 @@ class LyricPanel(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing, True)
         p.setRenderHint(QPainter.TextAntialiasing, True)
+        clip = QPainterPath()
+        clip.addRoundedRect(QRectF(self.rect()), ROUND_WINDOW_RADIUS, ROUND_WINDOW_RADIUS)
+        p.setClipPath(clip)
         rect = QRectF(self.rect())
         self._paint_backdrop(p, rect)
+        win = self.window()
+        c = self._stage_colors()
         self._areas = {}
-        self.setMouseTracking(True)   # 不按键也能收到移动，悬停才变手型
+        self.setMouseTracking(True)
+        self._draw_header(p, m)
 
-        # ---- 右栏歌词 ----
+        # ---- right: lyrics ----
         rx = m["right_x"]
         rw = m["right_w"]
-        line_h = 68.0
-        center_y = m["h"] * 0.5
+        line_h = 82.0
+        center_y = m["center_y"]
         p.setOpacity(max(0.0, min(1.0, self._fade)))
         if self.lines:
             base = max(0.0, float(self._pos))
@@ -3739,22 +3991,25 @@ class LyricPanel(QWidget):
                 cur = d < 0.5
                 f = p.font()
                 if cur:
-                    f.setPointSizeF(17.2 * ls)
+                    f.setPixelSize(int(34 * ls))
                     f.setWeight(QFont.Bold)
                     if self.lyric_style == "karaoke":
-                        col = QColor(255, 255, 255, int(252 * alpha))
+                        col = QColor(c["fg"])
+                        col.setAlphaF(max(0.0, min(1.0, alpha)))
                     else:
-                        col = QColor(LYRIC_COLORS.get("on") or "#6aa8ff")
+                        col = QColor(c["accent"])
                         col.setAlphaF(max(0.0, min(1.0, alpha)))
                 else:
-                    f.setPointSizeF(14.2 * ls)
+                    f.setPixelSize(int(23 * ls))
                     f.setWeight(QFont.DemiBold)
-                    col = QColor(255, 255, 255, int(112 * alpha))
+                    col = QColor(c["fg"])
+                    dim = max(0.18, 0.56 - 0.12 * max(0.0, d - 0.5))
+                    col.setAlphaF(max(0.0, min(1.0, dim * alpha)))
                 p.setFont(f)
                 p.setPen(col)
-                line_rect = QRectF(rx, y - 34, rw, 40)
+                line_rect = QRectF(rx, y - 34, rw, 54)
                 if cur:
-                    self._cur_rect = QRectF(rx, y - 40, rw, 74)
+                    self._cur_rect = QRectF(rx, y - 44, rw, 88)
                 if cur and self.lyric_style == "karaoke":
                     next_ms = None
                     if i + 1 < len(self.lines):
@@ -3767,42 +4022,32 @@ class LyricPanel(QWidget):
                 else:
                     p.drawText(line_rect, Qt.AlignLeft | Qt.AlignVCenter, text)
                 tr = self._tr_map.get(int(at), "")
-                if tr and d < 3.4:
-                    f.setPointSizeF(9.75 * ls)
+                if tr and d < 2.4:
+                    f.setPixelSize(int(14 * ls))
                     f.setWeight(QFont.Normal)
                     p.setFont(f)
-                    p.setPen(QColor(255, 255, 255, int(118 * min(1.0, alpha + 0.2))))
-                    p.drawText(QRectF(rx, y + 6, rw, 22),
+                    tr_col = QColor(c["sub"])
+                    tr_col.setAlphaF(max(0.0, min(1.0, alpha)))
+                    p.setPen(tr_col)
+                    p.drawText(QRectF(rx, y + 20, rw, 24),
                                Qt.AlignLeft | Qt.AlignTop, tr)
         else:
             f = p.font()
-            f.setPointSizeF(10.5 * ls)
+            f.setPixelSize(int(17 * ls))
             p.setFont(f)
-            p.setPen(QColor(255, 255, 255, 130))
-            p.drawText(QRectF(rx, 0, rw, m["h"]), Qt.AlignLeft | Qt.AlignVCenter,
-                       "\u6682\u65f6\u6ca1\u6709\u627e\u5230\u8fd9\u9996\u6b4c\u7684\u6b4c\u8bcd")
+            p.setPen(QColor(c["sub"]))
+            p.drawText(QRectF(rx, m["top"], rw, m["bottom"] - m["top"]),
+                       Qt.AlignLeft | Qt.AlignVCenter, "暂时没有找到这首歌的歌词")
         p.setOpacity(1.0)
 
-        # ---- 左栏 ----
+        # ---- left ----
         self._draw_left(p, m, self._areas)
-
-        # ---- 右上角返回主页 ----
-        back = QRectF(rect.width() - 62, 18, 36, 36)
-        self._areas["back"] = back
-        hot = getattr(self, "_hot", None) == "back"
-        p.setRenderHint(QPainter.Antialiasing, True)
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor(255, 255, 255, 58 if hot else 32))
-        p.drawEllipse(back)
-        pen = QPen(QColor(255, 255, 255, 255 if hot else 206), 1.8)
-        pen.setCapStyle(Qt.RoundCap)
-        p.setPen(pen)
+        # 外缘细描边：和主窗 / 弹窗同一套圆角边框（clipPath 已做抗锯齿）
+        p.setClipping(False)
+        p.setPen(QPen(QColor(c["line"]), 1))
         p.setBrush(Qt.NoBrush)
-        cx = back.center().x()
-        cy = back.center().y()
-        rr = 6.0
-        p.drawLine(QPointF(cx - rr, cy - rr), QPointF(cx + rr, cy + rr))
-        p.drawLine(QPointF(cx - rr, cy + rr), QPointF(cx + rr, cy - rr))
+        p.drawRoundedRect(QRectF(0.5, 0.5, self.width() - 1.0, self.height() - 1.0),
+                          ROUND_WINDOW_RADIUS - 0.5, ROUND_WINDOW_RADIUS - 0.5)
         p.end()
 
     # ---- 播放页点击 ----
@@ -3820,14 +4065,35 @@ class LyricPanel(QWidget):
             pass
 
     def mousePressEvent(self, event):
-        if event.button() != Qt.LeftButton or not self._areas:
+        if event.button() != Qt.LeftButton:
             super().mousePressEvent(event)
             return
+        if not self._areas:
+            self._drag_press = event.globalPosition().toPoint()
+            super().mousePressEvent(event)
+            return
+        self._drag_press = None
         pos = event.position()
         win = self.window()
         areas = self._areas
         if areas.get("back") is not None and areas["back"].contains(pos):
             win.lyric_btn.setChecked(False)
+            return
+        if areas.get("win_min") is not None and areas["win_min"].contains(pos):
+            win.showMinimized()
+            return
+        if areas.get("win_max") is not None and areas["win_max"].contains(pos):
+            win.toggle_max_restore()
+            self.update()
+            return
+        if areas.get("win_close") is not None and areas["win_close"].contains(pos):
+            win.close()
+            return
+        if areas.get("style_line") is not None and areas["style_line"].contains(pos):
+            win.set_lyric_style("line")
+            return
+        if areas.get("style_karaoke") is not None and areas["style_karaoke"].contains(pos):
+            win.set_lyric_style("karaoke")
             return
         if areas.get("play") is not None and areas["play"].contains(pos):
             win.player_toggle()
@@ -3854,15 +4120,37 @@ class LyricPanel(QWidget):
         if areas.get("seek") is not None and areas["seek"].contains(pos):
             self._emit_seek(pos.x())
             return
+        self._drag_press = event.globalPosition().toPoint()
         super().mousePressEvent(event)
 
+    def mouseReleaseEvent(self, event):
+        self._drag_press = None
+        super().mouseReleaseEvent(event)
+
+    def mouseDoubleClickEvent(self, event):
+        if event.button() == Qt.LeftButton and self._areas:
+            pos = event.position()
+            if not any(r is not None and r.contains(pos) for r in self._areas.values()):
+                self.window().toggle_max_restore()
+                return
+        super().mouseDoubleClickEvent(event)
+
     def mouseMoveEvent(self, event):
+        press = getattr(self, "_drag_press", None)
+        if press is not None and (event.buttons() & Qt.LeftButton):
+            if (event.globalPosition().toPoint() - press).manhattanLength() >= QApplication.startDragDistance():
+                self._drag_press = None
+                wh = self.window().windowHandle()
+                if wh is not None:
+                    wh.startSystemMove()
+                return
         if not self._areas:
             super().mouseMoveEvent(event)
             return
         pos = event.position()
         hot = None
-        for key in ("play", "prev", "next", "fmt", "order", "seek", "back"):
+        for key in ("play", "prev", "next", "fmt", "order", "seek", "back", "style_line", "style_karaoke",
+                    "win_min", "win_max", "win_close"):
             r = self._areas.get(key)
             if r is not None and r.contains(pos):
                 hot = key
@@ -3890,6 +4178,8 @@ class LyricStrip(QWidget):
         self.win = window
         self.setObjectName("lyricStrip")
         self.setFixedHeight(48)
+        self.setMinimumWidth(300)
+        self.setMaximumWidth(470)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.lines = []
         self.trans = []
@@ -3947,28 +4237,28 @@ class LyricStrip(QWidget):
         if not pair:
             return
 
-        width = max(160, min(int(self.width() * 0.72), 820))
+        width = max(120, self.width() - 8)
         x = (self.width() - width) // 2
 
         font = QFont(self.font())
-        font.setPointSizeF(11.0)
+        font.setPointSizeF(12.5)
         font.setWeight(QFont.DemiBold)
         p.setFont(font)
         cur = p.fontMetrics().elidedText(pair[0], Qt.ElideRight, width)
         if len(pair) >= 2:
-            font.setPointSizeF(9.0)
+            font.setPointSizeF(9.5)
             font.setWeight(QFont.Normal)
             p.setFont(font)
             nxt = p.fontMetrics().elidedText(pair[1], Qt.ElideRight, width)
             p.setPen(QColor(c["accent"]))
-            p.drawText(QRect(x, 3, width, 24), Qt.AlignCenter, cur)
+            p.drawText(QRect(x, 1, width, 26), Qt.AlignCenter, cur)
             col = QColor(c["sub"])
-            col.setAlpha(200)
+            col.setAlpha(205)
             p.setPen(col)
             p.drawText(QRect(x, 27, width, 18), Qt.AlignCenter, nxt)
         else:
             p.setPen(QColor(c["accent"]))
-            p.drawText(QRect(x, 12, width, 24), Qt.AlignCenter, cur)
+            p.drawText(QRect(x, 11, width, 26), Qt.AlignCenter, cur)
 
 
 class TaskPanel(QWidget):
@@ -4234,10 +4524,339 @@ class QrcSyncer(QThread):
         self.all_done.emit(ok, skip, fail)
 
 
+class DialogTitleBar(QFrame):
+    """自绘弹窗标题栏：拖动 + 关闭。"""
+
+    def __init__(self, dialog, title, with_close=True):
+        super().__init__(dialog)
+        self._dialog = dialog
+        self._press = None
+        self.setObjectName("dlgBar")
+        self.setFixedHeight(42)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(18, 0, 10, 0)
+        lay.setSpacing(8)
+        t = QLabel(title)
+        t.setObjectName("dlgTitle")
+        lay.addWidget(t)
+        lay.addStretch(1)
+        if with_close:
+            self.close_btn = QPushButton("×")
+            self.close_btn.setObjectName("dlgClose")
+            self.close_btn.setFixedSize(30, 30)
+            self.close_btn.setCursor(Qt.PointingHandCursor)
+            self.close_btn.clicked.connect(self._close)
+            lay.addWidget(self.close_btn)
+
+    def _close(self):
+        if hasattr(self._dialog, "reject"):
+            self._dialog.reject()
+        else:
+            self._dialog.close()
+
+    def mousePressEvent(self, ev):
+        if ev.button() == Qt.LeftButton:
+            self._press = ev.globalPosition().toPoint()
+        super().mousePressEvent(ev)
+
+    def mouseMoveEvent(self, ev):
+        if self._press is not None and (ev.buttons() & Qt.LeftButton):
+            if (ev.globalPosition().toPoint() - self._press).manhattanLength() >= QApplication.startDragDistance():
+                self._press = None
+                wh = self._dialog.windowHandle()
+                if wh is not None:
+                    wh.startSystemMove()
+                return
+        super().mouseMoveEvent(ev)
+
+    def mouseReleaseEvent(self, ev):
+        self._press = None
+        super().mouseReleaseEvent(ev)
+
+
+def ask_dialog(parent, title, text, yes_text="确定", no_text="取消",
+               default_yes=True, danger=False):
+    """Frameless confirm dialog with the same hand-drawn title bar as other dialogs.
+
+    Returns True when the affirmative button was pressed.
+    """
+    box = QDialog(parent)
+    box.setWindowFlags(Qt.Dialog | Qt.FramelessWindowHint)
+    box.setAttribute(Qt.WA_TranslucentBackground, True)
+    box.setObjectName("updateDlg")
+    box.setWindowTitle(title or "提示")
+    box.setModal(True)
+    box.setMinimumWidth(430)
+    outer = QVBoxLayout(box)
+    outer.setContentsMargins(0, 0, 0, 0)
+    outer.setSpacing(0)
+    outer.addWidget(DialogTitleBar(box, title or "提示"))
+    inner = QVBoxLayout()
+    inner.setContentsMargins(24, 16, 24, 20)
+    inner.setSpacing(16)
+    msg = QLabel(str(text))
+    msg.setWordWrap(True)
+    msg.setTextInteractionFlags(Qt.TextSelectableByMouse)
+    inner.addWidget(msg)
+    row = QHBoxLayout()
+    row.setSpacing(8)
+    row.addStretch(1)
+    no = QPushButton(no_text)
+    no.setObjectName("ghostBtn")
+    no.setMinimumWidth(76)
+    no.setFixedHeight(34)
+    no.setCursor(Qt.PointingHandCursor)
+    no.clicked.connect(box.reject)
+    row.addWidget(no)
+    yes = QPushButton(yes_text)
+    yes.setObjectName("dangerBtn" if danger else "primaryBtn")
+    yes.setMinimumWidth(94)
+    yes.setFixedHeight(34)
+    yes.setCursor(Qt.PointingHandCursor)
+    yes.setDefault(default_yes)
+    yes.setAutoDefault(True)
+    yes.clicked.connect(box.accept)
+    row.addWidget(yes)
+    inner.addLayout(row)
+    outer.addLayout(inner, 1)
+    win = parent.window() if parent is not None else None
+    if win is not None and hasattr(win, "polish_dialog"):
+        win.polish_dialog(box)
+    box.setStyleSheet(QApplication.instance().styleSheet() if QApplication.instance() else "")
+    if default_yes:
+        yes.setFocus()
+    accepted = box.exec() == QDialog.DialogCode.Accepted
+    box.deleteLater()
+    return accepted
+
+
+class _ClickableFrame(QFrame):
+    """整行可点的折叠头：让「作者的话」一行都有点击手感。"""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.on_click = None
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setAttribute(Qt.WA_Hover, True)
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.LeftButton and self.rect().contains(event.position().toPoint()):
+            cb = self.on_click
+            if cb is not None:
+                cb()
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space) and self.on_click is not None:
+            self.on_click()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+
+class SupportDialog(QDialog):
+    """赞助作者：官网的「赞赏」与「作者的话」本地弹窗，不跳浏览器。
+
+    「作者的话」默认折叠，点击整行展开 / 收起；文字和 8 张配图来自官网。
+    """
+
+    def __init__(self, win):
+        super().__init__(win)
+        self.win = win
+        self.setObjectName("supportDlg")
+        self.setWindowTitle("支持作者")
+        self.setWindowFlags(Qt.Dialog | Qt.FramelessWindowHint)
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.setModal(True)
+        self.resize(860, 820)
+        self._author_open = False
+        self._placed = False
+        self._build()
+        self._apply_theme()
+
+    # ----- 资源 -----
+    def _docs_root(self):
+        for base in resource_dirs():
+            try:
+                d = Path(base) / "docs"
+                if (d / "support.png").is_file():
+                    return d
+            except Exception:
+                pass
+        return Path(__file__).resolve().parent / "docs"
+
+    def _build(self):
+        from _support_content import SUPPORT_TITLE, SUPPORT_LEAD, AUTHOR_TITLE, AUTHOR_SUB
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        outer.addWidget(DialogTitleBar(self, "支持作者"))
+
+        self.scroll = QScrollArea(self)
+        self.scroll.setObjectName("supportScroll")
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setFrameShape(QFrame.NoFrame)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        outer.addWidget(self.scroll, 1)
+
+        self.body = QWidget(self.scroll)
+        self.body.setObjectName("supportBody")
+        self.col = QVBoxLayout(self.body)
+        self.col.setContentsMargins(26, 20, 26, 26)
+        self.col.setSpacing(14)
+
+        card = QFrame(self.body)
+        card.setObjectName("supportCard")
+        lay = QVBoxLayout(card)
+        lay.setContentsMargins(26, 22, 26, 22)
+        lay.setSpacing(8)
+        lead = QLabel(SUPPORT_LEAD, card)
+        lead.setObjectName("supportLead")
+        lead.setWordWrap(True)
+        lay.addWidget(lead)
+        self.support_pic = QLabel(card)
+        self.support_pic.setObjectName("supportPic")
+        self.support_pic.setAlignment(Qt.AlignCenter)
+        pix = QPixmap(str(self._docs_root() / "support.png"))
+        if pix.isNull():
+            self.support_pic.hide()
+        else:
+            self.support_pic.setPixmap(pix.scaled(620, 376, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        lay.addWidget(self.support_pic)
+        self.support_tip = QLabel(card)
+        self.support_tip.setObjectName("supportTip")
+        self.support_tip.setWordWrap(True)
+        self.support_tip.setOpenExternalLinks(True)
+        self.support_tip.setTextFormat(Qt.RichText)
+        self.support_tip.setTextInteractionFlags(Qt.TextBrowserInteraction)
+        lay.addWidget(self.support_tip)
+        # 联系作者渠道（与官网页脚一致）
+        from _support_content import CONTACT_QQ_GROUP, CONTACT_QQ_EMAIL
+        contact_row = QHBoxLayout()
+        contact_row.setContentsMargins(0, 8, 0, 0)
+        contact_row.setSpacing(10)
+        contact_label = QLabel("联系作者", card)
+        contact_label.setObjectName("supportContactLabel")
+        contact_value = QLabel("QQ 群 %s　·　QQ 邮箱 %s" % (CONTACT_QQ_GROUP, CONTACT_QQ_EMAIL), card)
+        contact_value.setObjectName("supportContact")
+        contact_value.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        contact_row.addWidget(contact_label)
+        contact_row.addWidget(contact_value)
+        contact_row.addStretch(1)
+        lay.addLayout(contact_row)
+        self.col.addWidget(card)
+
+        self.author_box = QFrame(self.body)
+        self.author_box.setObjectName("authorCard")
+        al = QVBoxLayout(self.author_box)
+        al.setContentsMargins(0, 0, 0, 0)
+        al.setSpacing(0)
+        self.author_head = _ClickableFrame(self.author_box)
+        self.author_head.setObjectName("authorHead")
+        self.author_head.on_click = self._toggle_author
+        hl = QHBoxLayout(self.author_head)
+        hl.setContentsMargins(20, 12, 20, 12)
+        hl.setSpacing(12)
+        self.author_arrow = QLabel("▸", self.author_head)
+        self.author_arrow.setObjectName("authorArrow")
+        self.author_arrow.setFixedWidth(16)
+        self.author_arrow.setAlignment(Qt.AlignCenter)
+        hl.addWidget(self.author_arrow)
+        tl = QVBoxLayout()
+        tl.setSpacing(2)
+        at = QLabel(AUTHOR_TITLE, self.author_head)
+        at.setObjectName("authorTitle")
+        asub = QLabel(AUTHOR_SUB, self.author_head)
+        asub.setObjectName("authorSub")
+        tl.addWidget(at)
+        tl.addWidget(asub)
+        hl.addLayout(tl, 1)
+        self.author_hint = QLabel("展开", self.author_head)
+        self.author_hint.setObjectName("authorHint")
+        hl.addWidget(self.author_hint)
+        for _lab in (self.author_arrow, at, asub, self.author_hint):
+            _lab.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        al.addWidget(self.author_head)
+
+        self.author_view = QTextBrowser(self.author_box)
+        self.author_view.setObjectName("authorView")
+        self.author_view.setOpenExternalLinks(True)
+        self.author_view.setFrameShape(QFrame.NoFrame)
+        self.author_view.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.author_view.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.author_view.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.author_view.document().setDocumentMargin(0)
+        self.author_view.setVisible(False)
+        al.addWidget(self.author_view)
+        self.col.addWidget(self.author_box)
+        self.col.addStretch(1)
+        self.scroll.setWidget(self.body)
+
+    def _apply_theme(self):
+        from _support_content import SUPPORT_TIP_HTML, author_html
+        dark = bool(getattr(self.win, "is_dark", False))
+        c = PALETTE["dark" if dark else "light"]
+        self.support_tip.setText("<span style='color:%s;'>%s</span>" % (
+            c.get("sub", "#6E726D"),
+            SUPPORT_TIP_HTML.replace("@@ACCENT@@", c.get("accent", "#B3551D"))))
+        docs = self._docs_root()
+        self.author_view.document().setBaseUrl(QUrl.fromLocalFile(str(docs) + os.sep))
+        self.author_view.document().setDefaultStyleSheet("a { color: %s; }" % c.get("accent", "#B3551D"))
+        self.author_view.setHtml(author_html(c))
+        self._fit_author()
+
+    def _toggle_author(self):
+        self._author_open = not self._author_open
+        self.author_view.setVisible(self._author_open)
+        self.author_arrow.setText("▾" if self._author_open else "▸")
+        self.author_hint.setText("收起" if self._author_open else "展开")
+        if self._author_open:
+            self._fit_author()
+        self.author_view.updateGeometry()
+        QTimer.singleShot(0, self._fit_author)
+
+    def _fit_author(self):
+        if not self._author_open:
+            return
+        view = self.author_view
+        try:
+            w = view.viewport().width() - 2
+            if w < 50:
+                w = self.body.width() - 60
+            if w < 50:
+                return
+            doc = view.document()
+            doc.setTextWidth(w)
+            h = int(doc.size().height()) + 28
+            if h > 40 and abs(view.height() - h) > 2:
+                view.setFixedHeight(min(h, 4000))
+        except Exception:
+            pass
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self._author_open:
+            QTimer.singleShot(0, self._fit_author)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not self._placed:
+            parent = self.parentWidget()
+            if parent is not None:
+                pg = parent.frameGeometry()
+                self.move(pg.center() - self.rect().center())
+            self._placed = True
+        QTimer.singleShot(0, self._fit_author)
+
+
 class ConvertDialog(QDialog):
     """「转mp3」小窗：保留源文件 / 码率 / 已存在时怎么办。"""
 
-    def __init__(self, parent, kind, count, bitrate="320k", mp3_dir="", input_dir=""):
+    def __init__(self, parent, kind, count, bitrate="320k", mp3_dir="", input_dir="",
+                 embed_cover=False):
         super().__init__(parent)
         self.kind = kind
         self.count = int(count)
@@ -4248,7 +4867,7 @@ class ConvertDialog(QDialog):
         self.setModal(True)
         if parent is not None:
             self.setGeometry(parent.geometry())
-        self.setStyleSheet("QFrame#convVeil { background: rgba(16, 16, 16, 0.34); }")
+        self.setStyleSheet("QFrame#convVeil { background: rgba(16, 16, 16, 0.34); border-radius: 14px; }")
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -4277,9 +4896,21 @@ class ConvertDialog(QDialog):
         lay.setContentsMargins(24, 22, 24, 20)
         lay.setSpacing(0)
 
+        head = QHBoxLayout()
+        head.setContentsMargins(0, 0, 0, 0)
+        head.setSpacing(4)
         title = QLabel("%s 转 MP3" % kind.upper())
         title.setObjectName("optTitle")
-        lay.addWidget(title)
+        head.addWidget(title)
+        head.addStretch(1)
+        close_x = QPushButton("×")
+        close_x.setObjectName("dlgCloseLight")
+        close_x.setFixedSize(24, 24)
+        close_x.setCursor(Qt.PointingHandCursor)
+        close_x.setToolTip("关闭")
+        close_x.clicked.connect(self.reject)
+        head.addWidget(close_x)
+        lay.addLayout(head)
         hint = QLabel(self._out_hint())
         hint.setObjectName("optHint")
         if self.mp3_dir:
@@ -4290,6 +4921,10 @@ class ConvertDialog(QDialog):
         self.cb_keep = QCheckBox("保留源文件（原文件不动）")
         self.cb_keep.setChecked(True)
         lay.addWidget(self.cb_keep)
+        self.cb_embed = QCheckBox("嵌入封面")
+        self.cb_embed.setChecked(bool(embed_cover))
+        self.cb_embed.setToolTip("给转出来的 MP3 嵌入内嵌封面；已生成的 MP3 可以选择「覆盖」重新生成嵌入封面")
+        lay.addWidget(self.cb_embed)
         lay.addSpacing(16)
 
         cap = QLabel("MP3 码率")
@@ -4377,6 +5012,10 @@ class ConvertDialog(QDialog):
                 return value
         return "320k"
 
+    @property
+    def embed_cover(self):
+        return bool(self.cb_embed.isChecked())
+
     def keyPressEvent(self, event):
         if event.key() == Qt.Key_Escape:
             self.reject()
@@ -4390,11 +5029,12 @@ class ConvertWorker(QThread):
     tick = Signal(int, int)
     all_done = Signal(int, int, int)
 
-    def __init__(self, jobs, bitrate, overwrite, parent=None):
+    def __init__(self, jobs, bitrate, overwrite, parent=None, embed_cover=False):
         super().__init__(parent)
-        self.jobs = list(jobs)          # [(src, dst, keep_src)]
+        self.jobs = list(jobs)          # [(src, dst, keep_src, track)]
         self.bitrate = main.sanitize_bitrate(bitrate)
         self.overwrite = bool(overwrite)
+        self.embed_cover = bool(embed_cover)
         self.stopped = False
 
     def cancel(self):
@@ -4409,12 +5049,14 @@ class ConvertWorker(QThread):
 
         def one(job):
             nonlocal ok, skip, fail, done
-            src, dst, keep_src = job
+            src, dst, keep_src, track = (tuple(job) + (None,))[:4]
             if self.stopped:
                 return
             if os.path.exists(dst) and not self.overwrite:
                 state = "skip"
-            elif main.converter.convert_to_mp3(src, dst, ffmpeg, self.bitrate):
+            elif main.converter.convert_to_mp3(
+                    src, dst, ffmpeg, self.bitrate,
+                    cover_track=(track if self.embed_cover else None)):
                 state = "ok"
                 if not keep_src:
                     self._drop_source(src)
@@ -4467,6 +5109,8 @@ class SettingsDialog(QDialog):
         self.win = win
         self.setObjectName("settingsDlg")
         self.setWindowTitle("设置")
+        self.setWindowFlags(Qt.Dialog | Qt.FramelessWindowHint)
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setModal(False)
         self.setMinimumSize(660, 560)
         self.resize(780, 700)
@@ -4523,9 +5167,14 @@ class SettingsDialog(QDialog):
             btn.setChecked(k == key)
 
     def _build(self):
-        root = QHBoxLayout(self)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        outer.addWidget(DialogTitleBar(self, "设置"))
+        root = QHBoxLayout()
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
+        outer.addLayout(root, 1)
 
         nav = QFrame()
         nav.setObjectName("setNav")
@@ -5133,11 +5782,10 @@ class SettingsDialog(QDialog):
         lyrics.AUTO_ONLINE = bool(on)
 
     def _on_qrc_clear(self):
-        answer = QMessageBox.question(
-            self, "清空逐字歌词缓存",
-            "删除本地已缓存的逐字歌词？\n删除后播放时会重新联网获取。",
-            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
-        if answer != QMessageBox.Yes:
+        if not ask_dialog(
+                self, "清空逐字歌词缓存",
+                "删除本地已缓存的逐字歌词？\n删除后播放时会重新联网获取。",
+                yes_text="清空", no_text="取消", default_yes=False, danger=True):
             return
         removed = self.win.clear_qrc_cache()
         self.qrc_tip.setText("已清空 %d 首逐字缓存。" % removed)
@@ -5177,12 +5825,11 @@ class SettingsDialog(QDialog):
             return
         if confirm:
             secs = max(1, int(len(missing) * 0.5))
-            answer = QMessageBox.question(
-                self, "获取逐字歌词",
-                "将为 %d 首歌曲联网获取逐字歌词（已有缓存的会跳过）。\n"
-                "大约需要 %d 秒，期间可以继续用软件。\n\n现在开始？" % (len(missing), secs),
-                QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
-            if answer != QMessageBox.Yes:
+            if not ask_dialog(
+                    self, "获取逐字歌词",
+                    "将为 %d 首歌曲联网获取逐字歌词（已有缓存的会跳过）。\n"
+                    "大约需要 %d 秒，期间可以继续用软件。\n\n现在开始？" % (len(missing), secs),
+                    yes_text="开始获取", no_text="稍后", default_yes=True):
                 return
         if not win.start_qrc_sync(missing):
             self.qrc_tip.setText("已经在后台获取了，稍等…")
@@ -5247,12 +5894,17 @@ class SettingsDialog(QDialog):
 class TuneFreeWindow(QMainWindow):
     def __init__(self):
         super().__init__()
+        self.setWindowFlags(self.windowFlags() | Qt.FramelessWindowHint)
+        # 透明底 + ShellWidget 的圆角裁切 => 无边框主窗也是圆角
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self._tb_press = None
         self.setWindowTitle("TuneFree")
         icon = app_icon()
         if icon is not None:
             self.setWindowIcon(icon)
         self.resize(1180, 780)
-        self.setMinimumSize(980, 620)
+        self.setMinimumSize(1060, 620)
+        apply_round_window_mask(self)
 
         self.settings, self._settings_path = make_settings()
         self.is_dark = False
@@ -5714,6 +6366,7 @@ class TuneFreeWindow(QMainWindow):
         root = QVBoxLayout(central)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
+        self.lyric_strip = LyricStrip(self)
 
         root.addWidget(self.build_top_bar())
 
@@ -5740,8 +6393,6 @@ class TuneFreeWindow(QMainWindow):
         card_wrap_lay.addWidget(self.page_card)
         root.addWidget(card_wrap, 1)
 
-        self.lyric_strip = LyricStrip(self)
-        root.addWidget(self.lyric_strip)
         root.addWidget(self.build_player_bar())
 
         self.lyric_panel = LyricPanel(central)
@@ -5759,6 +6410,12 @@ class TuneFreeWindow(QMainWindow):
         """屏幕中间飘一句提示，不打断手头的操作。"""
         self.notify_toast.show_message(text, duration)
 
+    def toggle_max_restore(self):
+        if self.isMaximized():
+            self.showNormal()
+        else:
+            self.showMaximized()
+
     def build_top_bar(self):
         bar = QFrame()
         bar.setObjectName("topBar")
@@ -5767,6 +6424,7 @@ class TuneFreeWindow(QMainWindow):
         lay = QHBoxLayout(bar)
         lay.setContentsMargins(22, 0, 22, 0)
         lay.setSpacing(14)
+        self._topbar_lay = lay
 
         # 品牌：只留名字，不要小方块和版本号
         self.brand_label = QLabel("TuneFree")
@@ -5800,6 +6458,10 @@ class TuneFreeWindow(QMainWindow):
         self.conn_pill.setAlignment(Qt.AlignCenter)
         self.conn_pill.setToolTip("QQ 音乐注入状态，转码前需要它是绿的")
         lay.addWidget(self.conn_pill, 0, Qt.AlignVCenter)
+        sep1 = QFrame()
+        sep1.setObjectName("topSep")
+        sep1.setFixedSize(1, 18)
+        lay.addWidget(sep1, 0, Qt.AlignVCenter)
 
         self.settings_btn = QPushButton("设置")
         self.settings_btn.setObjectName("ghostBtn")
@@ -5818,6 +6480,10 @@ class TuneFreeWindow(QMainWindow):
         self.support_btn.setToolTip("支持作者")
         self.support_btn.clicked.connect(self.open_support)
         lay.addWidget(self.support_btn)
+        sep2 = QFrame()
+        sep2.setObjectName("topSep")
+        sep2.setFixedSize(1, 18)
+        lay.addWidget(sep2, 0, Qt.AlignVCenter)
 
         self.opt_btn = QPushButton("转换选项")
         self.opt_btn.setObjectName("pillBtn")
@@ -5827,14 +6493,65 @@ class TuneFreeWindow(QMainWindow):
         self.opt_btn.clicked.connect(self.show_options)
         lay.addWidget(self.opt_btn)
 
-        self.start_btn = QPushButton("开始转换")
+        self.start_btn = QPushButton("开始转换  →")
         self.start_btn.setObjectName("startBtn")
         self.start_btn.setFixedHeight(36)
         self.start_btn.setMinimumWidth(126)
         self.start_btn.setCursor(Qt.PointingHandCursor)
         self.start_btn.clicked.connect(self.on_start_clicked)
         lay.addWidget(self.start_btn)
+
+        sep3 = QFrame()
+        sep3.setObjectName("topSep")
+        sep3.setFixedSize(1, 18)
+        lay.addWidget(sep3, 0, Qt.AlignVCenter)
+        lay.addSpacing(2)
+        self.min_btn = QPushButton("\u2013")
+        self.max_btn = QPushButton("\u25a1")
+        self.close_btn = QPushButton("×")
+        for b in (self.min_btn, self.max_btn, self.close_btn):
+            b.setFixedSize(30, 28)
+            b.setCursor(Qt.PointingHandCursor)
+            b.setFocusPolicy(Qt.NoFocus)
+            lay.addWidget(b)
+        self.min_btn.setObjectName("winBtn")
+        self.max_btn.setObjectName("winBtn")
+        self.close_btn.setObjectName("winClose")
+        self.min_btn.setToolTip("最小化")
+        self.max_btn.setToolTip("最大化 / 还原")
+        self.close_btn.setToolTip("关闭")
+        self.min_btn.clicked.connect(self.showMinimized)
+        self.max_btn.clicked.connect(self.toggle_max_restore)
+        self.close_btn.clicked.connect(self.close)
+        self.topbar = bar
+        self.brand_label.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        bar.installEventFilter(self)
+        self._fit_topbar()
         return bar
+
+    def _fit_topbar(self):
+        """窄窗下收紧顶栏留白，不能让「未连接」压在搜索框上。"""
+        lay = getattr(self, '_topbar_lay', None)
+        if lay is None:
+            return
+        w = int(self.width())
+        if w >= 1320:
+            spacing, sw, fmin, fmax = 14, 260, 180, 330
+        elif w >= 1180:
+            spacing, sw, fmin, fmax = 7, 260, 140, 260
+        else:
+            spacing, sw, fmin, fmax = 6, 150, 150, 200
+        if lay.spacing() != spacing:
+            lay.setSpacing(spacing)
+        sb = getattr(self, 'search_box', None)
+        if sb is not None and sb.width() != sw:
+            sb.setFixedSize(sw, 36)
+        fb = getattr(self, 'folder_btn', None)
+        if fb is not None:
+            if fb.minimumWidth() != fmin:
+                fb.setMinimumWidth(fmin)
+            if fb.maximumWidth() != fmax:
+                fb.setMaximumWidth(fmax)
 
     def build_hero(self):
         hero = QWidget()
@@ -5856,7 +6573,14 @@ class TuneFreeWindow(QMainWindow):
         self.count_label.setObjectName("heroMeta")
         left.addWidget(self.count_label)
         row.addLayout(left, 0)
+        row.addSpacing(30)
         row.addStretch(1)
+        row.addWidget(self.lyric_strip, 1, Qt.AlignVCenter)
+        row.addStretch(1)
+        row.addSpacing(12)
+        self.now_badge = make_now_playing_badge(self)
+        row.addWidget(self.now_badge, 0, Qt.AlignVCenter)
+        row.addSpacing(24)
         # 切到 OGG / FLAC 分类时，标题右侧出现「转mp3」：只转当前分类，单独走
         # 一条转码线程，不碰「开始转换」那套解密流程
         self.conv_btn = QPushButton("转mp3")
@@ -5960,6 +6684,7 @@ class TuneFreeWindow(QMainWindow):
         panel = QFrame(self)
         panel.setObjectName("optPanel")
         panel.setWindowFlags(Qt.Popup | Qt.FramelessWindowHint)
+        panel.setAttribute(Qt.WA_TranslucentBackground, True)
         panel.setAttribute(Qt.WA_StyledBackground, True)
         panel.setFixedWidth(272)
         lay = QVBoxLayout(panel)
@@ -6001,10 +6726,19 @@ class TuneFreeWindow(QMainWindow):
         self.cb_no_mp3.setToolTip("解出 FLAC / OGG 就停，不生成 MP3")
         self.cb_keep_flac = QCheckBox("保留解密后的 FLAC")
         self.cb_keep_flac.setToolTip("不勾就只留 MP3，勾上会同时留下中间文件")
-        self.cb_force = QCheckBox("重新生成已存在的 MP3")
-        self.cb_force.setToolTip("默认跳过已经转好的，勾上则覆盖重转")
+        self.cb_force = QCheckBox("重新生成已存在的 MP3 / FLAC")
+        self.cb_force.setToolTip("默认跳过已存在的 MP3 / FLAC；勾上会重新解密、重新转码并覆盖已有文件")
+        self.cb_embed_cover = QCheckBox("嵌入封面")
+        self.cb_embed_cover.setToolTip(
+            "转换时把封面嵌进新生成的 MP3 和保留的 FLAC（默认关闭）。\n"
+            "已生成的 MP3 / FLAC 可以通过勾选「重新生成已存在的 MP3 / FLAC」重新生成嵌入封面。")
+        self.cb_delete_encrypted = QCheckBox("解密后删除加密格式文件")
+        self.cb_delete_encrypted.setToolTip(
+            "仅删除本次解密成功并得到可用成品后的 .mflac / .mgg 加密源文件。\n"
+            "普通 FLAC / OGG / MP3 永远不会删除；删除失败会保留并记录日志。")
         self.cb_no_mp3.stateChanged.connect(self.on_no_mp3_changed)
-        for cb in (self.cb_no_mp3, self.cb_keep_flac, self.cb_force):
+        for cb in (self.cb_no_mp3, self.cb_keep_flac, self.cb_force, self.cb_embed_cover,
+                   self.cb_delete_encrypted):
             cb.stateChanged.connect(self.on_options_changed)
             lay.addWidget(cb)
 
@@ -6041,6 +6775,8 @@ class TuneFreeWindow(QMainWindow):
             self.settings.setValue("ui/keep_flac", "1" if self.cb_keep_flac.isChecked() else "0")
             self.settings.setValue("ui/force", "1" if self.cb_force.isChecked() else "0")
             self.settings.setValue("ui/no_mp3", "1" if self.cb_no_mp3.isChecked() else "0")
+            self.settings.setValue("ui/embed_cover", "1" if self.cb_embed_cover.isChecked() else "0")
+            self.settings.setValue("ui/delete_encrypted", "1" if self.cb_delete_encrypted.isChecked() else "0")
         except Exception:
             pass
 
@@ -6206,7 +6942,12 @@ class TuneFreeWindow(QMainWindow):
         base, colors = resolve_scheme(scheme_id, self.scheme_slots)
         colors = scheme_colors(base, colors)
         colors, lyric = _split_lyric_colors(colors)
-        apply_lyric_colors(lyric)
+        if lyric:
+            apply_lyric_colors(lyric)
+        else:
+            base_colors = PALETTE_BASE[base]
+            LYRIC_COLORS["on"] = str(colors.get("accent") or base_colors.get("accent") or "#6aa8ff")
+            LYRIC_COLORS["off"] = str(colors.get("sub") or base_colors.get("sub") or "#ffffff")
         # 自绘控件（列表、侧栏、歌词、浮窗）读的是 PALETTE，得同步改，
         # 否则会出现「QSS 变绿了、胶囊还是橙的」这种半吊子效果。
         for name, factory in PALETTE_BASE.items():
@@ -6286,6 +7027,7 @@ class TuneFreeWindow(QMainWindow):
             qss = qss.replace("{CARET}", caret)
         theme_key = "dark" if self.is_dark else "light"
         qss = remap_legacy_colors(qss, theme_key)
+        qss = remap_paper(qss, theme_key)
         qss = apply_theme_overrides(qss, theme_key)
         qss = scale_qss_fonts(qss, getattr(self, "font_scale", 1.0))
         # 拖文件夹进来时高亮「歌曲文件夹」按钮
@@ -6301,13 +7043,13 @@ class TuneFreeWindow(QMainWindow):
         base = PALETTE[theme_key]
         vals = dict(base)
         vals.update({
-            "fs_brand": px(15), "fs_ver": px(11), "fs_folder": px(12.5),
-            "fs_search": px(12.5), "fs_conn": px(12), "fs_pill": px(12.5),
-            "fs_hero": px(27), "fs_eyebrow": px(11), "fs_meta": px(12.5),
+            "fs_brand": px(21), "fs_ver": px(10), "fs_folder": px(12),
+            "fs_search": px(12), "fs_conn": px(11.5), "fs_pill": px(12.5),
+            "fs_hero": px(38), "fs_eyebrow": px(10), "fs_meta": px(12),
             "fs_tool": px(11.5), "fs_sel": px(11.5),
             "fs_fp": px(11.5), "fs_fpbtn": px(12),
-            "fs_now": px(12.5), "fs_now2": px(11), "fs_time": px(10.5),
-            "fs_fmt": px(11.5), "fs_ghost": px(11.5), "fs_cover": px(16),
+            "fs_now": px(13), "fs_now2": px(11), "fs_time": px(11),
+            "fs_fmt": px(11), "fs_ghost": px(11.5), "fs_cover": px(16),
             "fs_nav": px(12.5), "fs_navtitle": px(19),
             "fs_cap": px(13.5), "fs_hint": px(11.5), "fs_hint2": px(12),
         })
@@ -6425,6 +7167,7 @@ QSlider#setSlider::handle:horizontal { width: 13px; height: 13px; margin: -5px 0
     border-radius: 6px; background: #ffffff; border: 2px solid %(accent)s; }
 QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
 """ % vals)
+        extra = extra + "\n" + (PAPER_QSS % vals)
         qss = qss + "\n" + extra
         self.setStyleSheet(qss)
         app = QApplication.instance()
@@ -6440,7 +7183,32 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         return dlg
 
     def info(self, title, text):
-        box = self.polish_dialog(QMessageBox(QMessageBox.Information, title, text, QMessageBox.Ok, self))
+        box = QDialog(self)
+        box.setWindowFlags(Qt.Dialog | Qt.FramelessWindowHint)
+        box.setAttribute(Qt.WA_TranslucentBackground, True)
+        box.setObjectName("updateDlg")
+        box.setWindowTitle(title or "提示")
+        box.setMinimumWidth(380)
+        outer = QVBoxLayout(box)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        outer.addWidget(DialogTitleBar(box, title or "提示"))
+        inner = QVBoxLayout()
+        inner.setContentsMargins(22, 12, 22, 18)
+        inner.setSpacing(14)
+        msg = QLabel(str(text))
+        msg.setWordWrap(True)
+        msg.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        inner.addWidget(msg)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        ok = QPushButton("知道了")
+        ok.setObjectName("primaryBtn")
+        ok.clicked.connect(box.accept)
+        row.addWidget(ok)
+        inner.addLayout(row)
+        outer.addLayout(inner, 1)
+        self.polish_dialog(box)
         box.exec()
 
     # ================= 设置 =================
@@ -6461,7 +7229,12 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         self.scheme = scheme
         colors = scheme_colors(base, colors)
         colors, lyric = _split_lyric_colors(colors)
-        apply_lyric_colors(lyric)
+        if lyric:
+            apply_lyric_colors(lyric)
+        else:
+            base_colors = PALETTE_BASE[base]
+            LYRIC_COLORS["on"] = str(colors.get("accent") or base_colors.get("accent") or "#6aa8ff")
+            LYRIC_COLORS["off"] = str(colors.get("sub") or base_colors.get("sub") or "#ffffff")
         for name, factory in PALETTE_BASE.items():
             PALETTE[name] = dict(factory)
         PALETTE[base].update(colors)
@@ -6497,6 +7270,8 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         self.cb_no_mp3.setChecked(str(s.value("ui/no_mp3", "0")) in ("1", "true", "True"))
         self.cb_keep_flac.setChecked(str(s.value("ui/keep_flac", "0")) in ("1", "true", "True"))
         self.cb_force.setChecked(str(s.value("ui/force", "0")) in ("1", "true", "True"))
+        self.cb_embed_cover.setChecked(str(s.value("ui/embed_cover", "0")) in ("1", "true", "True"))
+        self.cb_delete_encrypted.setChecked(str(s.value("ui/delete_encrypted", "0")) in ("1", "true", "True"))
         self.cb_keep_flac.setEnabled(not self.cb_no_mp3.isChecked())
 
         # 第 11 节的行为开关：托盘常驻、完成通知、全局媒体键、迷你播放器
@@ -6535,6 +7310,8 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         s.setValue("ui/no_mp3", "1" if self.cb_no_mp3.isChecked() else "0")
         s.setValue("ui/keep_flac", "1" if self.cb_keep_flac.isChecked() else "0")
         s.setValue("ui/force", "1" if self.cb_force.isChecked() else "0")
+        s.setValue("ui/embed_cover", "1" if self.cb_embed_cover.isChecked() else "0")
+        s.setValue("ui/delete_encrypted", "1" if self.cb_delete_encrypted.isChecked() else "0")
         s.setValue("ui/last_input", self.input_dir)
         s.setValue("ui/name_format", self.name_format)
         s.setValue("ui/tray", "1" if self.ui_tray else "0")
@@ -6784,7 +7561,7 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         self.input_dir = os.path.abspath(path)
         name = os.path.basename(self.input_dir.rstrip("\\/")) or self.input_dir
         fm = self.folder_btn.fontMetrics()
-        self.folder_btn.setText(fm.elidedText(name, Qt.ElideMiddle, 280))
+        self.folder_btn.setText("▸ " + fm.elidedText(name, Qt.ElideMiddle, 264))
         self.folder_btn.setToolTip(self.input_dir)
         if remember:
             try:
@@ -7541,16 +8318,10 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
             self.info("没有选中", "先在列表里勾选要删除的歌。")
             return
 
-        box = self.polish_dialog(QMessageBox(self))
-        box.setWindowTitle("删除文件")
-        box.setIcon(QMessageBox.Warning)
-        box.setText("请确定删除选中的 %d 项，此操作会删除对应的文件。" % len(targets))
-        box.setInformativeText("删除后无法恢复。")
-        yes = box.addButton("删除", QMessageBox.DestructiveRole)
-        cancel = box.addButton("取消", QMessageBox.RejectRole)
-        box.setDefaultButton(cancel)
-        box.exec()
-        if box.clickedButton() is not yes:
+        if not ask_dialog(
+                self, "删除文件",
+                "请确定删除选中的 %d 项，此操作会删除对应的文件。\n删除后无法恢复。" % len(targets),
+                yes_text="删除", no_text="取消", default_yes=False, danger=True):
             return
 
         removed = set()
@@ -7745,11 +8516,20 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         return QDesktopServices.openUrl(url)
 
     def open_support(self):
-        """支持作者：有网打开官网赞赏区块，断网回落到自带说明的赞赏章节。"""
-        if self._has_network():
-            QDesktopServices.openUrl(QUrl(SITE_URL.rstrip("/") + "/#support"))
+        """支持作者：打开本地「赞赏 + 作者的话」弹窗，不再跳官网。"""
+        dlg = getattr(self, "_support_dlg", None)
+        if dlg is None:
+            dlg = SupportDialog(self)
+            self._support_dlg = dlg
         else:
-            self._open_local_help("support")
+            if getattr(dlg, "_author_open", False):
+                dlg._toggle_author()
+            dlg.scroll.verticalScrollBar().setValue(0)
+            dlg._apply_theme()
+        self.polish_dialog(dlg)
+        dlg.show()
+        dlg.raise_()
+        dlg.activateWindow()
 
     def open_help(self):
         """使用帮助：有网打开官网帮助章节，断网打开程序自带的使用说明.html。"""
@@ -7809,6 +8589,9 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
 
     def show_track_info(self, track, path=None):
         self.now_title.setText(track.title or track.name)
+        badge = getattr(self, "now_badge", None)
+        if badge is not None:
+            badge.set_track(track)
         if hasattr(self, "fmt_btn"):
             files = self.playable_files(track)
             if files:
@@ -7835,14 +8618,45 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         self._sync_mini_track(track)
 
     def eventFilter(self, obj, event):
+        # 所有顶层窗口（主窗、弹窗、浮层）共用同一个圆角裁切
+        if event.type() in (QEvent.Show, QEvent.Resize) and isinstance(obj, QWidget) and obj.isWindow():
+            apply_round_window_mask(obj)
+        # 透明顶层上的 QSS 根背景不会自己绘制：在子控件之前手动画圆角底。
+        if event.type() == QEvent.Paint and isinstance(obj, QWidget) and obj.isWindow():
+            nm = obj.objectName()
+            if nm in ("settingsDlg", "updateDlg", "supportDlg", "filterPop", "optPanel") and obj.testAttribute(Qt.WA_TranslucentBackground):
+                from _paper_v2 import paint_round_top
+                paint_round_top(obj, bool(getattr(self, "is_dark", False)),
+                                "dialog" if nm in ("settingsDlg", "updateDlg", "supportDlg") else "popup")
+        # 无边框窗口：空白顶栏可拖动、双击最大化
+        if obj is getattr(self, "topbar", None):
+            et = event.type()
+            if et == QEvent.MouseButtonDblClick and event.button() == Qt.LeftButton:
+                self.toggle_max_restore()
+                return True
+            if et == QEvent.MouseButtonPress and event.button() == Qt.LeftButton:
+                self._tb_press = event.globalPosition().toPoint()
+                return False
+            if et == QEvent.MouseButtonRelease and event.button() == Qt.LeftButton:
+                self._tb_press = None
+                return False
+            if et == QEvent.MouseMove and self._tb_press is not None and (event.buttons() & Qt.LeftButton):
+                if (event.globalPosition().toPoint() - self._tb_press).manhattanLength() >= QApplication.startDragDistance():
+                    self._tb_press = None
+                    if self.isMaximized():
+                        self.showNormal()
+                    wh = self.windowHandle()
+                    if wh is not None:
+                        wh.startSystemMove()
+                return True
         # 播放条上的小封面也能点开沉浸页
         if getattr(self, "now_cover", None) is obj \
                 and event.type() == QEvent.MouseButtonRelease \
                 and event.button() == Qt.LeftButton:
             self.lyric_btn.setChecked(True)
             return True
-        if obj is self.list_wrap and event.type() == QEvent.Resize:
-            if self.lyric_panel.isVisible():
+        if getattr(self, "list_wrap", None) is obj and event.type() == QEvent.Resize:
+            if getattr(self, "lyric_panel", None) is not None and self.lyric_panel.isVisible():
                 self.lyric_panel.setGeometry(self.lyric_rect())
         # 空格播放 / 暂停：装在 QApplication 上，焦点在列表里也能用；
         # 正在输入文字时不抢空格
@@ -7867,7 +8681,7 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
                        and bool(self.tracks_for_key("kind:" + kind)))
 
     def _convert_candidates(self, kind):
-        """当前分类里能转 MP3 的源文件：[(src, keep_src)]。"""
+        """当前分类里能转 MP3 的源文件：[(src, keep_src, track)]。"""
         rows = self.tracks_for_key("kind:" + kind)
         if self.select_mode:
             rows = [t for t in rows if t.path in self.checked]
@@ -7886,7 +8700,7 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
             if not src or src in seen or not os.path.isfile(src):
                 continue
             seen.add(src)
-            jobs.append((src, keep))
+            jobs.append((src, keep, track))
         return jobs
 
     def on_convert_clicked(self):
@@ -7905,7 +8719,8 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
             return
         dlg = ConvertDialog(self, kind, len(candidates), self.current_bitrate(),
                             mp3_dir=os.path.join(self.output_root(), "mp3") if self.output_root() else "",
-                            input_dir=self.input_dir or "")
+                            input_dir=self.input_dir or "",
+                            embed_cover=self.cb_embed_cover.isChecked())
         if dlg.exec() != QDialog.Accepted:
             return
         mp3_dir = os.path.join(self.output_root(), "mp3") if self.output_root() else ""
@@ -7918,14 +8733,15 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
             self.info("建不了输出目录", str(e))
             return
         jobs = []
-        for src, keep in candidates:
+        for src, keep, track in candidates:
             dst = os.path.join(mp3_dir, Path(src).stem + ".mp3")
-            jobs.append((src, dst, keep or dlg.keep_source))
+            jobs.append((src, dst, keep or dlg.keep_source, track))
         self.set_status_visible(True)
         self.task_panel.begin(0)
         self.task_panel.set_convert(0, len(jobs))
         self.task_panel.say("正在转 MP3")
-        self._conv_thread = ConvertWorker(jobs, dlg.bitrate, dlg.overwrite, self)
+        self._conv_thread = ConvertWorker(jobs, dlg.bitrate, dlg.overwrite, self,
+                                          embed_cover=dlg.embed_cover)
         self._conv_thread.tick.connect(self.on_convert_tick)
         self._conv_thread.all_done.connect(self.on_convert_finished)
         self._conv_thread.start()
@@ -7986,6 +8802,8 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
             keep_flac=self.cb_keep_flac.isChecked(),
             no_mp3=self.cb_no_mp3.isChecked(),
             force=self.cb_force.isChecked(),
+            embed_cover=self.cb_embed_cover.isChecked(),
+            delete_encrypted=self.cb_delete_encrypted.isChecked(),
             on_event=self.emit_event,
         )
         self._runner = runner
@@ -8204,12 +9022,19 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
     def show_completion_dialog(self, ok, fail, skip, elapsed, paused=False, reason=""):
         if ok == 0 and fail == 0 and not paused:
             return
-        dlg = self.polish_dialog(QDialog(self))
+        dlg = QDialog(self)
+        dlg.setWindowFlags(Qt.Dialog | Qt.FramelessWindowHint)
+        dlg.setAttribute(Qt.WA_TranslucentBackground, True)
         dlg.setWindowTitle("任务已暂停" if paused else "处理完成")
         dlg.setMinimumWidth(420)
-        lay = QVBoxLayout(dlg)
-        lay.setContentsMargins(22, 20, 22, 18)
+        outer = QVBoxLayout(dlg)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        outer.addWidget(DialogTitleBar(dlg, "任务已暂停" if paused else "处理完成"))
+        lay = QVBoxLayout()
+        lay.setContentsMargins(22, 12, 22, 18)
         lay.setSpacing(10)
+        outer.addLayout(lay, 1)
 
         if paused:
             title = QLabel("QQ音乐的内存用满了，这轮先停下")
@@ -8369,7 +9194,43 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
                 continue
             ext = (os.path.splitext(alt)[1] or "").lstrip(".").lower()
             files.append((ext.upper() or "AUDIO", alt))
-        return files
+        return self._unique_playable_files(files)
+
+    def _unique_playable_files(self, files):
+        """同一种格式只留一个来源。
+
+        明文副本、保留下来的无损输出以及 alts 可能指向同一格式的不同文件；
+        菜单是「播放格式」而不是文件清单，所以按扩展名标签合并。若当前
+        正在播放的正好是被合并的那一个，优先保留它（菜单的勾选才还在），
+        其余情况下保留自然顺序里的第一个来源。
+        """
+        try:
+            current = os.path.normcase(os.path.abspath(self.player.current_path() or ""))
+        except Exception:
+            current = ""
+
+        def norm(path):
+            try:
+                return os.path.normcase(os.path.abspath(path))
+            except (TypeError, ValueError, OSError):
+                return os.path.normcase(str(path or ""))
+
+        picked = []
+        pos = {}
+        seen_paths = set()
+        for label, path in files:
+            np = norm(path)
+            if not np or np in seen_paths:
+                continue
+            seen_paths.add(np)
+            key = (label or "AUDIO").upper()
+            idx = pos.get(key)
+            if idx is None:
+                pos[key] = len(picked)
+                picked.append((label, path))
+            elif current and np == current and norm(picked[idx][1]) != current:
+                picked[idx] = (label, path)
+        return picked
 
     def show_format_menu(self, global_pos=None):
         """只列出能播的格式，选一个换成播放源。"""
@@ -8640,12 +9501,19 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         self._update_notes = notes or ""
 
         dlg = QDialog(self)
+        dlg.setWindowFlags(Qt.Dialog | Qt.FramelessWindowHint)
+        dlg.setAttribute(Qt.WA_TranslucentBackground, True)
         dlg.setWindowTitle("发现新版本")
         dlg.setObjectName("updateDlg")
         dlg.setMinimumWidth(470)
-        lay = QVBoxLayout(dlg)
-        lay.setContentsMargins(22, 20, 22, 18)
+        outer = QVBoxLayout(dlg)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        outer.addWidget(DialogTitleBar(dlg, "发现新版本"))
+        lay = QVBoxLayout()
+        lay.setContentsMargins(22, 12, 22, 18)
         lay.setSpacing(10)
+        outer.addLayout(lay, 1)
 
         title = QLabel("发现新版本 v%s" % version)
         font = title.font()
@@ -8847,15 +9715,48 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
     # ================= 收尾 =================
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        apply_round_window_mask(self)
+        self._fit_topbar()
         if self.lyric_panel.isVisible():
             self.lyric_panel.setGeometry(self.lyric_rect())
 
     def moveEvent(self, event):
         super().moveEvent(event)
 
+    def nativeEvent(self, eventType, message):
+        # 无边框窗口也要能用鼠标拖边缘缩放（WM_NCHITTEST）
+        try:
+            if sys.platform.startswith("win") and eventType == b"windows_generic_MSG":
+                import ctypes
+                import ctypes.wintypes as wt
+                msg = wt.MSG.from_address(int(message))
+                if msg.message == 0x0084 and not self.isMaximized():
+                    x = ctypes.c_short(msg.lParam & 0xFFFF).value
+                    y = ctypes.c_short((msg.lParam >> 16) & 0xFFFF).value
+                    rc = wt.RECT()
+                    ctypes.windll.user32.GetWindowRect(int(self.winId()), ctypes.byref(rc))
+                    b = 6
+                    left, right = x < rc.left + b, x >= rc.right - b
+                    top, bottom = y < rc.top + b, y >= rc.bottom - b
+                    if left or right or top or bottom:
+                        code = 0
+                        if top and left: code = 13
+                        elif top and right: code = 14
+                        elif bottom and left: code = 16
+                        elif bottom and right: code = 17
+                        elif left: code = 10
+                        elif right: code = 11
+                        elif top: code = 12
+                        else: code = 15
+                        return True, code
+        except Exception:
+            pass
+        return super().nativeEvent(eventType, message)
+
     def showEvent(self, event):
         super().showEvent(event)
         apply_titlebar_theme(self, self.is_dark)
+        apply_round_window_mask(self)
         if not self._booted:
             self._booted = True
             pending = self._pending_input

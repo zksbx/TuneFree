@@ -247,7 +247,7 @@
     </div>
     <p class="cta-hint">The recommended channel is <b>Lanzou</b> — direct in mainland China, no login, no sign-up. One click takes you straight to the download page.</p>
     <p class="meta">
-<span id="verText">Latest v3.2.1</span>
+<span id="verText">Latest v3.2.2</span>
     </p>
   </div>
 </header>
@@ -279,13 +279,11 @@
 <section id="support">
   <div class="wrap">
     <h2>If it helped</h2>
-    <p class="sub">Completely free, no ads, and it always will be. If TuneFree genuinely saved you some time, you can buy the author a milk tea 🧋</p>
+    <p class="sub">TuneFree is free, ad-free, and will never charge you. The code needs maintaining, new versions need releasing, and the update channels need to be kept running; if you find it useful, you're welcome to treat the author to a milk tea so this free project can keep going.</p>
     <div class="card support-card">
       <img src="support.png" alt="Left: WeChat tip QR, right: Alipay tip QR" width="760" height="460" loading="lazy">
       <p class="support-tip">
-        Scan the left code with WeChat, the right one with Alipay — whichever is handier.
-        No money is fine too: <a href="https://github.com/zksbx/TuneFree" target="_blank" rel="noopener">leave a star</a>
-        or pass the tool on to someone who needs it, and that helps just as much.
+        Thank you for your support. A quick <a href="https://github.com/zksbx/TuneFree" target="_blank" rel="noopener">star on GitHub</a> or sharing the tool with someone who needs it helps us just as much.
       </p>
     </div>
   </div>
@@ -320,17 +318,17 @@
     <p class="sub">Lanzou is recommended — direct in mainland China, no login. GitHub is the mirror; same build.</p>
     <div class="dl">
       <div class="dl-main">
-<div class="ver"><b id="verNum">v3.2.1</b><span class="badge">Latest</span></div>
-        <div class="filesize" id="sizeText">Windows 10 / 11 64-bit · Portable · Unzip and run · 73.2 MB download</div>
+<div class="ver"><b id="verNum">v3.2.2</b><span class="badge">Latest</span></div>
+        <div class="filesize" id="sizeText">Windows 10 / 11 64-bit · Portable · Unzip and run · 74.30 MB download</div>
         <a class="btn btn-primary" id="dlPrimary" data-lanzou href="#download">☁ Download from Lanzou</a>
         <a class="btn btn-ghost" href="https://github.com/zksbx/TuneFree/releases/latest" target="_blank" rel="noopener">Download from GitHub</a>
 <ul class="changelog">
-<li>One-click word-by-word lyrics with caching: Settings → Behaviour → Word-by-word lyrics → "Fetch word-by-word lyrics" saves matched QRC lyrics for your library into the global cache; missing ones are filled in automatically during playback</li>
-<li>Smoother word-by-word sweep on the immersive page: advances smoothly with playback instead of stepping; the lyric delay control and sweep cursor are gone, and the current line gets its accent colour back in line mode</li>
-<li>Fixes the freeze around the 60th song during startup scanning: after the QQ Music connection succeeds, the whole folder is no longer re-scanned synchronously on the main thread</li>
-<li>Scanning large folders throttles UI refreshes by time and counts each category once; local update cache keeps only the latest two versions and prunes older packages</li>
-          <li>Word-by-word lyric cache now lives in the unified cache folder, and Settings shows "x / y songs in this library have word-by-word lyrics · z songs cached" with a clear button</li>
-          <li>Automatic updates now download from Lanzou first and fall back to GitHub automatically when Lanzou is unavailable</li>
+          <li>A brand-new "Paper Workbench" interface: light / dark themes, a redesigned library list, player bar, NOW PLAYING vinyl badge, top bar and all dialogs, with rounded windows and custom title bars</li>
+          <li>A rebuilt immersive lyrics page: a full-window dark stage tinted from the cover, a line / word-by-word switch (falls back to line-by-line when word-level lyrics are unavailable), and drag, minimize, maximize and close support</li>
+          <li>New "Embed cover" conversion option: writes a large cover into MP3 / FLAC after conversion or decryption (off by default; can also be filled in with "Regenerate existing MP3 / FLAC")</li>
+          <li>New "Delete encrypted file after decryption" option: off by default; only removes .mflac / .mgg files successfully decrypted in this run whose output is ready</li>
+          <li>Support is now an in-app dialog: the author's note can be expanded or collapsed; the star and heart are filled in colour, with refreshed copy and contact details</li>
+          <li>Fixes: duplicate format entries when several files share a format, left-column overflow in small windows when the fallback hint appears, top-bar crowding in narrow windows; a single click no longer starts playback</li>
         </ul>
         <p class="meta" style="text-align:left;margin-top:14px">
           Older builds are listed under "Previous versions" below; the Lanzou folder holds every release, pick by version name.
@@ -364,7 +362,8 @@
     <details style="margin:26px 0 0">
       <summary style="cursor:pointer;font-weight:600;margin-bottom:10px">Previous versions</summary>
 <ul class="changelog">
-<li><b>v3.2.0</b> · 2026-12-22 · word-by-word lyric sweep on the immersive page, full Markdown release notes in the update dialog, Lanzou-first downloads</li>
+<li><b>v3.2.1</b> · 2026-12-22 · one-click word-by-word lyrics with caching, smoother lyric sweep, startup-scan freeze fix, smaller update cache, Lanzou-first updates</li>
+        <li><b>v3.2.0</b> · 2026-12-22 · word-by-word lyric sweep on the immersive page, full Markdown release notes in the update dialog, Lanzou-first downloads</li>
 <li><b>v3.1.7</b> · 2026-12-20 · songs without an ekey are no longer saved as unplayable "fake FLAC" files, and the message explains the fix</li>
         <li><b>v3.1.6</b> · 2026-12-19 · a batch of decryption and conversion stability fixes</li>
         <li><b>v3.1.5</b> · 2026-12-13 · customisable output folder (defaults to the <code>output</code> folder next to your songs; older behaviour is kept)</li>
@@ -551,7 +550,7 @@
 <section id="author">
   <div class="wrap">
     <h2>A note from the author</h2>
-    <p class="sub">How TuneFree went from a car USB drive to where it is today.</p>
+    <p class="sub">A look at TuneFree's origins</p>
     <div class="card" style="padding:28px 30px">
       <div class="author-body">
         <p>Hello everyone, I'm zksbx, the maintainer of TuneFree.</p>
