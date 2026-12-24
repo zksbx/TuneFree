@@ -39,7 +39,7 @@ from converter import force_remove
 try:  # 版本号统一放在 version.py，打包时如果没带上就退回内置值
     from version import VERSION
 except Exception:
-    VERSION = "3.2.2"
+    VERSION = "3.2.3"
 
 # 打包成窗口程序后，父进程自己没有控制台；这时每启动一次 ffmpeg（控制台程序），
 # Windows 都会给它新建一个控制台窗口 —— 就是用户看到的一闪而过的黑框。
@@ -549,6 +549,7 @@ class Runner:
 
                     if self.no_mp3:
                         # 只解密：直接解到目标位置（FLAC 或 Ogg），不转码也不算跳过
+                        removed = False
                         if os.path.exists(flac_path) and not self.force and self._reuse_ok(track, flac_path):
                             result["skip"] += 1
                             track.status = "skipped"
@@ -567,8 +568,9 @@ class Runner:
                             track.status = "done"
                             track.message = "已解密"
                             track.output = flac_path
-                            self._delete_encrypted_source(track)
-                        self._emit("item", {"track": track, "state": "done", "message": track.message})
+                            removed = self._delete_encrypted_source(track)
+                        self._emit("item", {"track": track, "state": "done",
+                                            "message": track.message, "removed": removed})
                         self._emit("progress", {"phase": "解密", "done": done, "total": total})
                         emit_progress("解密", done, total)
                         continue
@@ -603,8 +605,9 @@ class Runner:
                         track.message = "MP3 已存在"
                         if not keep_src:
                             force_remove(flac_path)
-                        self._delete_encrypted_source(track)
-                        self._emit("item", {"track": track, "state": "skip", "message": track.message})
+                        removed = self._delete_encrypted_source(track)
+                        self._emit("item", {"track": track, "state": "skip",
+                                            "message": track.message, "removed": removed})
                         self._conv_done += 1
                         self._emit("progress", {"phase": "转码", "done": self._conv_done,
                                                 "total": self._conv_total})
@@ -674,8 +677,11 @@ class Runner:
                 track.message = job.message or "转码失败"
                 self._log("error", "%s 转码失败：%s" % (track.name, track.message))
             if kind in ("done", "skip"):
-                self._delete_encrypted_source(track)
-            self._emit("item", {"track": track, "state": kind, "message": track.message})
+                removed = self._delete_encrypted_source(track)
+            else:
+                removed = False
+            self._emit("item", {"track": track, "state": kind,
+                                "message": track.message, "removed": removed})
             self._conv_done += 1
             self._emit("progress", {"phase": "转码", "done": self._conv_done,
                                     "total": self._conv_total})

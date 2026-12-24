@@ -118,9 +118,9 @@ Output files keep the original names, so you can copy them straight onto a phone
 
 - **Latest**: GitHub Releases → https://github.com/zksbx/TuneFree/releases/latest
 - **Mainland mirror (Lanzou)**: https://wwbtj.lanzoup.com/TuneFree-new
-- **Current version `3.2.2`**: all-new interface (paper themes, immersive lyrics page), plus "embed cover" and "delete encrypted files after decryption"
+- **Current version `3.2.3`**: library covers fill instantly, the "convert to MP3" button no longer crowds the vinyl badge, header lyrics show on first double-click; conversion progress, delete-after-decrypt, the "done" dialog and listing output-folder tracks are fixed
 - Changelogs: the website's history section, or the `发布说明-v*.md` files in this repo
-- Package size: `74.30 MB` (`TuneFree-v3.2.2-win64.zip`)
+- Package size: `74.31 MB` (`TuneFree-v3.2.3-win64.zip`)
 
 ## Update check
 

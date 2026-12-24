@@ -118,9 +118,9 @@ TuneFree 做的事很简单：**在 QQ 音乐进程内调用它自己的解密�
 
 - **最新版**：GitHub Releases → https://github.com/zksbx/TuneFree/releases/latest
 - **国内镜像（蓝奏云）**：https://wwbtj.lanzoup.com/TuneFree-new
-- **当前版本 `3.2.2`**：全新界面（纸面双主题、沉浸歌词页），新增「嵌入封面」与「解密后删除加密格式文件」
+- **当前版本 `3.2.3`**：列表封面秒补齐、转 MP3 不再挤黑胶、首次双击歌词就出现；转换进度、解密后删除、「处理完成」弹窗与输出目录成品列出等修复
 - 历史版本与更新说明：官网 https://zksbx.github.io/TuneFree/ 的「更新日志」，或本仓库的 `发布说明-v*.md`
-- 下载包大小：`74.30 MB`（`TuneFree-v3.2.2-win64.zip`）
+- 下载包大小：`74.31 MB`（`TuneFree-v3.2.3-win64.zip`）
 
 ## 检查更新
 

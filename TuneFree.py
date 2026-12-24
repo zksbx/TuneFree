@@ -93,7 +93,7 @@ try:  # 版本号统一放在 version.py，老版本打包里没有这个文件�
         SITE_URL, SITE_PRIMARY, SITE_PAGE, LANZOU_URL, LANZOU_PWD,
     )
 except Exception:  # pragma: no cover
-    VERSION = "3.2.2"
+    VERSION = "3.2.3"
     DOWNLOAD_URL = ""
     LANZOU_URL = ""
     LANZOU_PWD = ""
@@ -1955,6 +1955,20 @@ def format_pills(track, view="all", select_mode=False, has_mp3=False, has_flac=F
     """
     c = palette or PALETTE["light"]
     src_ext = (track.path.rsplit(".", 1)[-1] or "").lower()
+    # output 里独立列出来的成品行：flac/ogg/mp3 可能同时都在，
+    # 一行里把每个格式都亮出来，而不是只显示优先级最高的那个
+    variants = getattr(track, "plain_variants", None)
+    if variants and not select_mode and not track.is_out:
+        pills = []
+        for kind in ("flac", "ogg", "mp3"):
+            if kind not in variants:
+                continue
+            if kind == "mp3":
+                pills.append(("MP3", c["accent_soft"], c["accent"]))
+            else:
+                pills.append((kind.upper(), c["ok_soft"], c["ok"]))
+        if pills:
+            return pills
     if track.is_out:
         # 选择模式下一行就是一个文件，输出行只说自己是什么
         if getattr(track, "out_kind", "") == "flac":
@@ -4271,7 +4285,12 @@ class TaskPanel(QWidget):
     def __init__(self, host):
         super().__init__(host)
         self.host = host
-        self.setFixedSize(372, 52)
+        # 宽窗放满 372；窄窗让布局把它压到 232，别把徽章和歌词条挤出去
+        self.setFixedHeight(52)
+        self.setMinimumWidth(232)
+        self.setMaximumWidth(372)
+        self.resize(372, 52)
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         self.dec_done = 0
         self.dec_total = 0
         self.conv_done = 0
@@ -4281,6 +4300,12 @@ class TaskPanel(QWidget):
         self._done_timer = QTimer(self)
         self._done_timer.setSingleShot(True)
         self._done_timer.timeout.connect(self._hide_done)
+
+    def sizeHint(self):
+        return QSize(372, 52)
+
+    def minimumSizeHint(self):
+        return QSize(232, 52)
 
     # ---- 数据 ----
     def begin(self, total=0):
@@ -4312,6 +4337,7 @@ class TaskPanel(QWidget):
 
     def say(self, text):
         self.note = text or ""
+        self.setToolTip(self.note)
         self.update()
 
     def finish(self, ok=0, fail=0, skip=0, elapsed=0.0):
@@ -5890,6 +5916,13 @@ class SettingsDialog(QDialog):
         super().closeEvent(event)
 
 
+# 透明顶层窗口的圆角底由 eventFilter 手绘，这里列清楚哪些对象名要画；
+# 新加透明 QDialog/QFrame 时记得同时补 _paper_v2.PAPER_QSS 的对应规则。
+ROUND_SHEETS = ("settingsDlg", "updateDlg", "supportDlg", "doneDlg",
+                "filterPop", "optPanel")
+ROUND_SHEET_DIALOGS = ("settingsDlg", "updateDlg", "supportDlg", "doneDlg")
+
+
 # -------------------- 主窗口 --------------------
 class TuneFreeWindow(QMainWindow):
     def __init__(self):
@@ -5918,6 +5951,9 @@ class TuneFreeWindow(QMainWindow):
         self.rows = []
         self.checked = set()
         self._out_rows = {}
+        self._removed_sources = set()   # 本次跑动中按设置删掉的加密源，结算时一次性收起
+        self._output_tracks = []        # output 里没有源文件对应的明文，也当成歌曲列出来
+        self._suppressed_stems = set()  # 删过源的歌，成品行先压住，等下次重新扫描
 
         self.sort_key = "title"
         self.sort_desc = False
@@ -6493,10 +6529,10 @@ class TuneFreeWindow(QMainWindow):
         self.opt_btn.clicked.connect(self.show_options)
         lay.addWidget(self.opt_btn)
 
-        self.start_btn = QPushButton("开始转换  →")
+        self.start_btn = QPushButton("开始转换")
         self.start_btn.setObjectName("startBtn")
         self.start_btn.setFixedHeight(36)
-        self.start_btn.setMinimumWidth(126)
+        self.start_btn.setFixedWidth(132)   # 宽度锁死，文案变化不再让顶栏抖
         self.start_btn.setCursor(Qt.PointingHandCursor)
         self.start_btn.clicked.connect(self.on_start_clicked)
         lay.addWidget(self.start_btn)
@@ -6577,24 +6613,29 @@ class TuneFreeWindow(QMainWindow):
         row.addStretch(1)
         row.addWidget(self.lyric_strip, 1, Qt.AlignVCenter)
         row.addStretch(1)
+        # 任务进度贴着徽章左侧排，右端留白由前面的 stretch 吃掉：
+        # 徽章（黑胶）永远贴着右端不动，不再被进度面板整体推走。
+        self.task_panel = TaskPanel(self)
+        self.task_panel.setVisible(False)
+        row.addWidget(self.task_panel, 0, Qt.AlignVCenter)
         row.addSpacing(12)
-        self.now_badge = make_now_playing_badge(self)
-        row.addWidget(self.now_badge, 0, Qt.AlignVCenter)
-        row.addSpacing(24)
         # 切到 OGG / FLAC 分类时，标题右侧出现「转mp3」：只转当前分类，单独走
         # 一条转码线程，不碰「开始转换」那套解密流程
+        # 放在黑胶徽章左边 —— 它显示/隐藏都不会推挤右上角的徽章
         self.conv_btn = QPushButton("转mp3")
         self.conv_btn.setObjectName("pillBtn")
         self.conv_btn.setFixedHeight(32)
+        self.conv_btn.setFixedWidth(96)
         self.conv_btn.setCursor(Qt.PointingHandCursor)
         self.conv_btn.setToolTip("把当前分类里的音频转成 MP3")
         self.conv_btn.setVisible(False)
         self.conv_btn.clicked.connect(self.on_convert_clicked)
         row.addWidget(self.conv_btn, 0, Qt.AlignVCenter)
-        # 标题右侧这块空地放任务进度：解密、转码两条同时走
-        self.task_panel = TaskPanel(self)
-        self.task_panel.setVisible(False)
-        row.addWidget(self.task_panel, 0, Qt.AlignVCenter)
+        row.addSpacing(18)
+        self.now_badge = make_now_playing_badge(self)
+        row.addWidget(self.now_badge, 0, Qt.AlignVCenter)
+        row.addSpacing(24)
+        self.hero = hero
         return hero
 
     def build_chips(self):
@@ -7545,6 +7586,7 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         """设置里换了输出位置：重新认一遍磁盘上的产物，再刷新列表。"""
         try:
             self.mark_existing_outputs()
+            self._scan_output_library()
         except Exception:
             pass
         self._lossless_cache = {}
@@ -7655,13 +7697,18 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
             self.set_conn_state(True, "已连接 QQ 音乐")
             self.session = session
         self.tracks = tracks
+        self._removed_sources = set()   # 重新扫描后以磁盘为准，旧的删除记录作废
+        self._suppressed_stems = set()
         self.invalidate_lossless()      # 换了目录，缓存里的「有没有无损」全部作废
         self.mark_existing_outputs()
+        self._scan_output_library()
         for t in tracks:
             if not t.cover_path:
                 cached = self.lookup_cover(t)
                 if cached:
                     t.cover_path = cached
+        # 磁盘上已经下载过的封面直接挂上，首屏和成品行都不用等联网
+        self.fill_cached_covers()
         self.checked = {t.path for t in tracks if t.status != "failed"}
         self.set_status_visible(False)
         self.refresh_view()
@@ -7722,6 +7769,66 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
                     if not track.message:
                         track.message = "已完成"
 
+    def _scan_output_library(self):
+        """把 output 里「只剩成品、源文件已经不在」的明文也当成歌曲列出来。
+
+        以前 output 整个目录被扫描排除，源文件一删（或换过曲库目录），
+        列表里就只剩加密壳：明明 300 首 mp3 还躺在硬盘上，重启后却看不见。
+        这里只补没有同名源的成品；有源的仍挂在源行上（mark_existing_outputs），
+        同一首歌不会出现两遍。同一首歌若 flac/ogg/mp3 都在，仍然只占一行：
+        主路径按 flac > ogg > mp3 取，其余格式记在 plain_variants 里，
+        由「格式」列一起亮出来 —— 否则转好的 MP3 全被同名 FLAC 压住，
+        用户会以为 mp3 根本没被扫到。
+        """
+        self._output_tracks = []
+        if not self.input_dir:
+            return
+        seen = {scanner.base_stem(Path(t.path).stem) for t in self.tracks}
+        # 本次会话里刚删掉加密源的歌，成品也别立刻冒出来冒充「还在」
+        # （下次重新扫描会清空 _removed_sources，成品自然会回来）
+        seen.update(scanner.base_stem(Path(p).stem) for p in self._removed_sources)
+        seen.update(self._suppressed_stems)
+        rank = {"flac": 0, "ogg": 1, "mp3": 2}
+        found = {}      # key -> {kind: full}
+        for root in self.output_roots():
+            for kind in ("flac", "ogg", "mp3"):
+                folder = os.path.join(root, kind)
+                if not os.path.isdir(folder):
+                    continue
+                try:
+                    names = os.listdir(folder)
+                except OSError:
+                    continue
+                for name in names:
+                    ext = os.path.splitext(name)[1].lower()
+                    if ext != "." + kind or name.startswith("."):
+                        continue
+                    key = scanner.base_stem(os.path.splitext(name)[0])
+                    if key in seen:
+                        continue
+                    found.setdefault(key, {})[kind] = os.path.join(folder, name)
+        for key, variants in found.items():
+            kind = min(variants, key=lambda k: rank.get(k, 9))
+            full = variants[kind]
+            track = scanner.Track(full,
+                                  name_format=getattr(self, "name_format", "title_artist"))
+            track.kind = kind
+            track.plain_ext = "." + kind
+            track.ext = "." + kind
+            track.plain_variants = dict(variants)
+            track.is_plain = True       # 本地明文，可直接播放；加密分类会自动排除
+            if "mp3" in variants:
+                # 让 has_mp3 / 格式筛选认得出这一行也带 MP3
+                track.output = variants["mp3"]
+            try:
+                track.size = os.path.getsize(full)
+            except OSError:
+                track.size = 0
+            # 不传封面缓存目录：几百首没必要为了列表缩略图重新落盘
+            scanner.fill_plain_meta(track, "")
+            track.message = "输出文件，可直接播放"
+            self._output_tracks.append(track)
+
     def set_conn_state(self, ok, text=""):
         """顶栏连接胶囊。"""
         if hasattr(self, "conn_pill"):
@@ -7731,6 +7838,40 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
             style = self.conn_pill.style()
             style.unpolish(self.conn_pill)
             style.polish(self.conn_pill)
+
+    def fill_cached_covers(self):
+        """磁盘上已经下载过的封面直接挂到行上：不联网，几百首也就几十毫秒。
+
+        以前列表封面只走两条路：QQ 客户端的图片缓存（`fill_local_covers`）
+        和后台逐首联网 `load_for`。前者对本地曲库大多没有，后者串行太慢，
+        所以列表里大半行一直空着 —— 而播放条/沉浸页用的是播放时当场拿到的
+        `info["cover"]`，所以那边能显示。这里把 `缓存目录/cover` 里现成的
+        封面按「歌名 - 歌手」直接对上，先让列表亮起来。
+        """
+        try:
+            import lyrics as lyric_mod
+            store = lyric_mod.LyricStore(lyric_mod.default_cache_dir())
+        except Exception:
+            return 0
+        targets = list(self.tracks) + list(getattr(self, "_output_tracks", []))
+        changed = 0
+        for track in targets:
+            if track.cover_path:
+                continue
+            path = None
+            try:
+                title, artist = lyric_mod.split_name(track.name)
+                path = store.cover_path(title, artist)
+                if not path and (track.title or track.artist):
+                    path = store.cover_path(track.title, track.artist)
+            except Exception:
+                path = None
+            if path:
+                track.cover_path = path
+                changed += 1
+        if changed:
+            self.view.viewport().update()
+        return changed
 
     def fill_local_covers(self):
         """先用 QQ 音乐自己的图片缓存补封面（离线、只读，不写任何文件）。
@@ -7779,42 +7920,62 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
             timer.stop()
 
     def load_covers_online(self):
-        """后台把封面补齐（QQ 音乐的文件里没有封面，只能联网找）。"""
+        """后台把封面补齐：先吃磁盘缓存，剩下的联网找（4 路并发）。
+
+        以前是单线程逐首 `load_for`，几百首要跑好几分钟，用户等一会儿也看不到
+        几张；现在同名的歌只请求一次，结果广播给同一首歌的所有行。
+        """
         self.fill_local_covers()
-        pending = [t for t in self.tracks if not t.cover_path]
-        if not pending:
+        self.fill_cached_covers()
+        pending = [t for t in list(self.tracks) + list(getattr(self, "_output_tracks", []))
+                   if not t.cover_path]
+        if not pending or getattr(self, "_covers_loading", False):
             return
+        groups = {}
+        for track in pending:
+            groups.setdefault(track.name, []).append(track)
+        names = list(groups)
+        self._covers_loading = True
+
+        lock = threading.Lock()
+        state = {"meta": False}
+
+        def one(name):
+            tracks = groups.get(name) or []
+            if not tracks:
+                return
+            try:
+                import lyrics as lyric_mod
+                info = lyric_mod.load_for(name, tracks[0].duration)
+                self._lyric_cache[name] = info
+                cover = info.get("cover")
+                cand = info.get("matched")
+                new_title = getattr(cand, "title", "") if cand is not None else ""
+                new_artist = getattr(cand, "artist", "") if cand is not None else ""
+                for track in tracks:
+                    if cover and not track.cover_path:
+                        track.cover_path = cover
+                        self.bridge.event.emit("cover", track)
+                    # 文件名里的「谁 - 谁」谁是歌手分不清，联网匹配上了就以匹配结果为准
+                    if new_title:
+                        artist = new_artist or track.artist
+                        if new_title != track.title or artist != track.artist:
+                            track.title = new_title
+                            track.artist = artist
+                            with lock:
+                                state["meta"] = True
+            except Exception:
+                return
 
         def work():
-            meta_dirty = False
-            last_meta = time.perf_counter()
-            for track in pending:
-                try:
-                    import lyrics as lyric_mod
-                    info = lyric_mod.load_for(track.name, track.duration)
-                    self._lyric_cache[track.name] = info
-                    if info.get("cover"):
-                        track.cover_path = info["cover"]
-                    # 文件名里的「谁 - 谁」谁是歌手分不清，联网匹配上了就以匹配结果为准
-                    cand = info.get("matched")
-                    if cand is not None and getattr(cand, "title", ""):
-                        new_title = cand.title
-                        new_artist = cand.artist or track.artist
-                        if new_title != track.title or new_artist != track.artist:
-                            track.title = new_title
-                            track.artist = new_artist
-                            meta_dirty = True
-                    if info.get("cover"):
-                        self.bridge.event.emit("cover", track)
-                except Exception:
-                    continue
-                # 歌多时后台一首首补，主线程别每首都全量刷新：攒一会儿再刷
-                if meta_dirty and time.perf_counter() - last_meta >= 1.5:
-                    last_meta = time.perf_counter()
-                    meta_dirty = False
+            from concurrent.futures import ThreadPoolExecutor
+            try:
+                with ThreadPoolExecutor(max_workers=4) as pool:
+                    list(pool.map(one, names))
+            finally:
+                self._covers_loading = False
+                if state["meta"]:
                     self.bridge.event.emit("meta", None)
-            if meta_dirty:
-                self.bridge.event.emit("meta", None)
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -7867,6 +8028,20 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
     def format_files(self, track):
         """这首歌在磁盘上实际存在哪些文件：[(格式, 路径, 字节数)]。"""
         ext = (track.ext or track.path.rsplit(".", 1)[-1] or "").lower().lstrip(".")
+        variants = getattr(track, "plain_variants", None)
+        if variants:
+            out = []
+            for kind in ("flac", "ogg", "mp3"):
+                path = variants.get(kind)
+                if not path:
+                    continue
+                try:
+                    size = os.path.getsize(path)
+                except OSError:
+                    size = 0
+                out.append((kind, path, size))
+            if out:
+                return out
         if track.is_out:
             size = 0
             try:
@@ -7920,7 +8095,9 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
 
     def base_rows(self):
         """选择模式一行一个文件；非选择模式一行一首歌。"""
-        return self.all_rows() if self.select_mode else list(self.tracks)
+        if self.select_mode:
+            return self.all_rows()
+        return list(self.tracks) + list(self._output_tracks)
 
     def is_converted(self, track):
         """这首歌是不是已经解密/转好了（还没动的 mflac、mgg 不算）。"""
@@ -7963,7 +8140,10 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
                         or (t.is_plain and not t.is_out and t.kind == kind)]
             else:
                 # 只收已经转好的 —— 还躺在 mflac / mgg 里的歌归「未解密」
-                rows = [t for t in rows if not t.is_out and t.kind == kind
+                # 成品行可能有多种格式（flac + mp3），按 plain_variants 也算命中
+                rows = [t for t in rows if not t.is_out
+                        and (t.kind == kind
+                             or kind in getattr(t, "plain_variants", {}))
                         and self.is_converted(t)]
         if self.filter_status != "all":
             rows = [t for t in rows if self.status_bucket(t) == self.filter_status]
@@ -7982,6 +8162,7 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         self.update_count()
         self.update_empty_hint()
         self._sync_convert_btn()
+        self.fill_cached_covers()
 
     def lossless_row(self, track):
         """解密保留下来的无损文件，在选择模式里也单独占一行。"""
@@ -8043,7 +8224,7 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
 
     def all_rows(self):
         """一个真实文件一行：源文件、解密出的无损、已生成的 MP3 各占一行。"""
-        rows = list(self.tracks)
+        rows = list(self.tracks) + list(self._output_tracks)
         for track in self.tracks:
             if self.has_flac(track):
                 lossless = self.lossless_row(track)
@@ -8116,7 +8297,10 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
                     return [t for t in rows
                             if (t.is_out and t.out_kind == value and t.kind == value)
                             or (t.is_plain and not t.is_out and t.kind == value)]
-                return [t for t in rows if not t.is_out and t.kind == value
+                # 成品行可能是 flac + mp3 双格式，plain_variants 里有的也算命中
+                return [t for t in rows if not t.is_out
+                        and (t.kind == value
+                             or value in getattr(t, "plain_variants", {}))
                         and self.is_converted(t)]
             return [t for t in rows if not t.is_out and t.kind == value]
         if key.startswith("status:"):
@@ -8298,6 +8482,8 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         else:
             self.tracks = [t for t in self.tracks if t is not track]
             self._playlist_tracks = [t for t in self._playlist_tracks if t is not track]
+            # output 里独立列出来的明文行不在 self.tracks 里，得单独摘掉
+            self._output_tracks = [t for t in self._output_tracks if t is not track]
         self.checked.discard(track.path)
         self.refresh_view()
         self.update_select_bar()
@@ -8329,6 +8515,11 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         for track in targets:
             stem = Path(track.path).stem
             candidates = [track.path]
+            # output 独立成品行可能是 flac/ogg/mp3 多格式，删就一起删干净，
+            # 否则删掉的那行下次刷新又从别的格式冒出来
+            variants = getattr(track, "plain_variants", None)
+            if variants and not track.is_out:
+                candidates = [p for p in variants.values() if p]
             for path in candidates:
                 try:
                     if path and os.path.isfile(path):
@@ -8355,6 +8546,7 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
                             src.status = "done" if self.has_mp3(src) else "ready"
             else:
                 removed.add(track.path)
+                removed.update((getattr(track, "plain_variants", {}) or {}).values())
                 for src in self.tracks:
                     if src is track:
                         src.output = ""
@@ -8363,6 +8555,9 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
 
         self.tracks = [t for t in self.tracks if t.path not in removed]
         self.checked.difference_update(removed)
+        # output 独立成品行删掉文件后也要从列表消失，不然点播放是个坏链接
+        self._output_tracks = [t for t in self._output_tracks
+                               if t.path not in removed]
         for track in targets:
             self.checked.discard(track.path)
         self._playlist_tracks = [t for t in self._playlist_tracks if t.path not in removed]
@@ -8559,11 +8754,13 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         self.count_label.setText("共 %d 首" % shown if self.tracks else "")
 
     def show_progress(self, text):
-        """进度显示在开始按钮上，右侧计数只留给「共 N 首」。"""
-        if getattr(self, "start_btn", None) is None:
+        """进度只喂任务面板：按钮只表示开始/停止，文字不再跟着进度跳。"""
+        panel = getattr(self, "task_panel", None)
+        if panel is None:
             return
-        base = "停止" if (self._runner_thread is not None) else "开始转换"
-        self.start_btn.setText("%s · %s" % (base, text) if text else base)
+        if text:
+            panel.say(text)
+        panel.setToolTip(text or "")
 
     def update_empty_hint(self):
         if not self.tracks:
@@ -8624,10 +8821,10 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         # 透明顶层上的 QSS 根背景不会自己绘制：在子控件之前手动画圆角底。
         if event.type() == QEvent.Paint and isinstance(obj, QWidget) and obj.isWindow():
             nm = obj.objectName()
-            if nm in ("settingsDlg", "updateDlg", "supportDlg", "filterPop", "optPanel") and obj.testAttribute(Qt.WA_TranslucentBackground):
+            if nm in ROUND_SHEETS and obj.testAttribute(Qt.WA_TranslucentBackground):
                 from _paper_v2 import paint_round_top
                 paint_round_top(obj, bool(getattr(self, "is_dark", False)),
-                                "dialog" if nm in ("settingsDlg", "updateDlg", "supportDlg") else "popup")
+                                "dialog" if nm in ROUND_SHEET_DIALOGS else "popup")
         # 无边框窗口：空白顶栏可拖动、双击最大化
         if obj is getattr(self, "topbar", None):
             et = event.type()
@@ -8672,12 +8869,12 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
     # ================= 开始转换 =================
     # ---------- 转 mp3（OGG / FLAC 分类） ----------
     def _sync_convert_btn(self):
-        """只有当前分类是 OGG / FLAC 且真有文件时，标题右侧才出现「转mp3」。"""
+        """只有当前分类是 OGG / FLAC / MGG 且真有文件时，标题右侧才出现「转mp3」。"""
         btn = getattr(self, "conv_btn", None)
         if btn is None:
             return
         kind = self.filter_kind
-        btn.setVisible(kind in ("ogg", "flac")
+        btn.setVisible(kind in ("ogg", "flac", "mgg")
                        and bool(self.tracks_for_key("kind:" + kind)))
 
     def _convert_candidates(self, kind):
@@ -8705,7 +8902,7 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
 
     def on_convert_clicked(self):
         kind = self.filter_kind
-        if kind not in ("ogg", "flac"):
+        if kind not in ("ogg", "flac", "mgg"):
             return
         if self._conv_thread is not None and self._conv_thread.isRunning():
             self.notify("正在转换，等这一轮结束", 2200)
@@ -8755,6 +8952,7 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         self.task_panel.finish(ok, fail, skip)
         self.invalidate_lossless()
         self.mark_existing_outputs()
+        self._scan_output_library()
         self.refresh_view()
         bits = ["转好 %d 首" % ok]
         if skip:
@@ -8767,7 +8965,7 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
     def on_start_clicked(self):
         if self._runner_thread is not None and self._runner_thread.isRunning():
             self._runner.cancel()
-            self.start_btn.setText("正在停止…")
+            self.start_btn.setText("停止中…")
             self.start_btn.setEnabled(False)
             self.task_panel.say("正在停止…")
             return
@@ -8840,6 +9038,7 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
             self.tracks = payload
             self.invalidate_lossless()
             self.mark_existing_outputs()
+            self._scan_output_library()
             self.refresh_view()
         elif kind == "item":
             track = payload.get("track")
@@ -8876,6 +9075,8 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
                         if not track.duration and mp3.lower().endswith(".mp3"):
                             track.duration = metainfo.mp3_duration(mp3)
                 self.model.ping(track)
+                if payload.get("removed"):
+                    self._removed_sources.add(track.path)
                 self.update_count()
                 self.invalidate_lossless(track)   # 刚解出来的无损可能刚落到磁盘上
                 if state in ("done", "fail", "skip"):
@@ -8892,6 +9093,13 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
             self.model.ping(payload)
         elif kind == "meta":
             self.refresh_view()
+        elif kind == "lyric":
+            # 歌词后台线程回来的结果：第一次播放（缓存未命中）就靠这里应用，
+            # 否则要等下一次双击命中缓存才显示
+            if isinstance(payload, tuple) and len(payload) == 2:
+                track, info = payload
+                if track is self._current_track:
+                    self.apply_lyrics(track, info)
 
     def update_progress(self, payload):
         phase = payload.get("phase", "")
@@ -8906,6 +9114,7 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
 
     def on_summary(self, summary):
         self.set_status_visible(False)
+        self._apply_removed_sources()
         ok = summary.get("ok", 0)
         fail = summary.get("fail", 0)
         skip = summary.get("skip", 0)
@@ -8926,10 +9135,31 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         self.start_btn.setEnabled(True)
         self.opt_btn.setEnabled(True)
         self._runner_thread = None
+        self._apply_removed_sources()
         self.flush_side_refresh()      # 中途停止（没 summary）也要把计数补上
         if not getattr(self, "_run_summary_seen", False):
             self.task_panel.finish()       # 中途停止、没等到 summary：别让进度条一直挂着
         self.hide_status_if_idle()
+
+    def _apply_removed_sources(self):
+        """本次跑动删掉了加密源：转换中不重排，结束后一次把行收掉。"""
+        gone = self._removed_sources
+        if not gone:
+            return
+        # 这些歌的成品行也先压住：删源后行要真的「收起」，
+        # 不能下一轮刷新又从 output 里冒出来
+        self._suppressed_stems.update(scanner.base_stem(Path(p).stem) for p in gone)
+        self._removed_sources = set()
+        before = len(self.tracks)
+        self.tracks = [t for t in self.tracks if t.path not in gone]
+        for path in gone:
+            self.checked.discard(path)
+        if len(self.tracks) == before:
+            return
+        self._out_rows = {}
+        self.invalidate_lossless()
+        self.refresh_view()
+        self.flush_side_refresh()
         self._qrc_sync_after_run()
 
     def _qrc_sync_after_run(self):
@@ -9025,6 +9255,7 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         dlg = QDialog(self)
         dlg.setWindowFlags(Qt.Dialog | Qt.FramelessWindowHint)
         dlg.setAttribute(Qt.WA_TranslucentBackground, True)
+        dlg.setObjectName("doneDlg")     # 透明顶层要具名，QSS 和 eventFilter 才认得它
         dlg.setWindowTitle("任务已暂停" if paused else "处理完成")
         dlg.setMinimumWidth(420)
         outer = QVBoxLayout(dlg)
@@ -9166,6 +9397,13 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         """这首歌真正能播的文件：MP3、以及保留下来的 FLAC。加密源文件不算。"""
         files = []
         if track is None:
+            return files
+        variants = getattr(track, "plain_variants", None)
+        if variants:
+            for kind in ("flac", "ogg", "mp3"):
+                path = variants.get(kind)
+                if path and os.path.isfile(path):
+                    files.append((kind.upper(), path))
             return files
         if track.is_out:
             # 选择模式下每个输出文件自己就是一行，它的 path 就是那个文件
@@ -9465,6 +9703,13 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
             except Exception:
                 lines = []
         cover = info.get("cover") or track.cover_path
+        # 播放时当场拿到的封面也写回行上：列表不用等后台补图就有
+        if info.get("cover") and not track.cover_path:
+            track.cover_path = info["cover"]
+            try:
+                self.model.ping(track)
+            except Exception:
+                pass
         self.lyric_panel.set_track(track, cover)
         if info.get("qrc"):
             self.lyric_panel.set_qrc_lines(info.get("qrc"), info.get("trans"))
