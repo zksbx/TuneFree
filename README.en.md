@@ -118,9 +118,9 @@ Output files keep the original names, so you can copy them straight onto a phone
 
 - **Latest**: GitHub Releases → https://github.com/zksbx/TuneFree/releases/latest
 - **Mainland mirror (Lanzou)**: https://wwbtj.lanzoup.com/TuneFree-new
-- **Current version `3.2.3`**: library covers fill instantly, the "convert to MP3" button no longer crowds the vinyl badge, header lyrics show on first double-click; conversion progress, delete-after-decrypt, the "done" dialog and listing output-folder tracks are fixed
+- **Current version `3.2.4`**: updates download silently in the background, volume control on the immersive page; plain flac / ogg / mp3 auto-filed by format, library covers no longer spin forever; refresh button and auto-reconcile on window focus, copy and folded author note
 - Changelogs: the website's history section, or the `发布说明-v*.md` files in this repo
-- Package size: `74.31 MB` (`TuneFree-v3.2.3-win64.zip`)
+- Package size: `74.32 MB` (`TuneFree-v3.2.4-win64.zip`)
 
 ## Update check
 
@@ -141,9 +141,9 @@ The app compares versions on start and offers an in-place upgrade that keeps eve
 - QQ Music client (logged in — decryption borrows its key)
 - **Only the `Standard` / `HQ` / `SQ` quality tiers are supported.** Tracks downloaded as Hi-Res (臻品音质), Master (臻品母带) or Dolby Atmos are not supported and will fail to decrypt.
 
-## Is it a virus? Read this first
+## About virus warnings and download count
 
-Version **v2.0.0** shipped on **2026-06-30** and had been downloaded **3,660 times** on Lanzou by **2026-10-31** (the counter comes from Lanzou's own backend — the author cannot edit it). Thousands of people have installed and used it; something genuinely malicious would not stay quiet that long.
+Version **v2.0.0** shipped on **2026-06-30** and had been downloaded **3,660 times** on Lanzou by **2026-10-31**. Thousands of people have installed and used it; something genuinely malicious would not stay quiet that long.
 
 <a href="docs/downloads.png"><img src="docs/downloads.png" alt="Lanzou backend screenshot (2026-10-31): TuneFree-2.0.0.exe, 3,660 downloads" width="640"></a>
 
@@ -285,7 +285,7 @@ Command-line options:
 ## Contact
 
 - 💬 QQ group: **1067975918**
-- 📮 QQ mail: **2505923037@qq.com**
+- 📮 QQ mail: **tunefree_zksbx@qq.com**
 - 🐛 [Open an issue](https://github.com/zksbx/TuneFree/issues)
 
 ## Disclaimer
@@ -335,7 +335,7 @@ Thank you for your support. A quick [star on GitHub](https://github.com/zksbx/Tu
 
 - Bugs and error logs: prefer an [issue](https://github.com/zksbx/TuneFree/issues) with `TuneFree_日志.txt` attached
 - Quick questions, chat, beta builds: QQ group **1067975918**
-- Mail: **2505923037@qq.com**
+- Mail: **tunefree_zksbx@qq.com**
 
 ---
 

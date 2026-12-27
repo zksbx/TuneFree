@@ -29,7 +29,8 @@ class Track:
     __slots__ = ("index", "path", "name", "ext", "size", "kind", "duration",
                  "sample_rate", "channels", "bits", "cover_path", "status", "message",
                  "title", "artist", "plain_ext", "output", "output_size", "is_out",
-                 "out_kind", "dupes", "tag_meta", "album", "is_plain", "alts")
+                 "out_kind", "dupes", "tag_meta", "album", "is_plain", "alts",
+                 "plain_variants")
 
     def __init__(self, path, index=0, name_format="title_artist"):
         self.index = index
@@ -63,6 +64,8 @@ class Track:
         self.is_out = False
         self.out_kind = ""           # 输出行才有：mp3 / flac
         self.dupes = 0
+        # output 独立成品行的多格式来源：{"flac": path, "ogg": path, "mp3": path}
+        self.plain_variants = {}
 
 
 def find_audio(input_dir, exts, exclude_dirs=()):
@@ -241,6 +244,44 @@ def _local_tail(path, limit):
         return b""
 
 
+def _mp3_cover(path):
+    """读 mp3 第一个 APIC 封面帧，返回 (图片字节, mime)。没有就返回 (b"", "")。
+
+    转换后的 output/mp3 自带内嵌封面，本地读出来就不用等联网。
+    """
+    try:
+        import coverembed
+        with open(path, "rb") as fh:
+            _version, frames, _tag_end = coverembed._parse_id3(fh)
+    except Exception:
+        return b"", ""
+    for fid, raw in frames:
+        if fid != b"APIC" or len(raw) < 14:
+            continue
+        body = raw[10:]
+        enc = body[0]
+        mime_end = body.find(b"\x00", 1)
+        if mime_end < 0 or mime_end + 2 >= len(body):
+            continue
+        mime = body[1:mime_end].decode("ascii", "ignore")
+        pos = mime_end + 2          # 跳过 mime 的 \0 与 picture type
+        if enc in (1, 2):           # UTF-16 描述以双 \0 结尾
+            while pos + 1 < len(body):
+                if body[pos] == 0 and body[pos + 1] == 0 and (pos - (mime_end + 2)) % 2 == 0:
+                    pos += 2
+                    break
+                pos += 1
+        else:
+            end = body.find(b"\x00", pos)
+            if end < 0:
+                continue
+            pos = end + 1
+        data = body[pos:]
+        if data and mime:
+            return data, mime
+    return b"", ""
+
+
 def fill_plain_meta(track, cover_dir=""):
     """明文音频：本地读文件头补时长/封面/标签，不依赖 QQ音乐连接。
 
@@ -255,6 +296,9 @@ def fill_plain_meta(track, cover_dir=""):
     track.message = "本地文件，可直接播放"
     if track.ext == ".mp3":
         track.duration = metainfo.mp3_duration(track.path)
+        data, mime = _mp3_cover(track.path)
+        if data:
+            track.cover_path = _save_cover(cover_dir, track.path, mtime, data, mime)
         return track
 
     info = metainfo.parse_head(_local_read(track.path, _FIRST_READ))

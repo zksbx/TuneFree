@@ -39,7 +39,7 @@ from converter import force_remove
 try:  # 版本号统一放在 version.py，打包时如果没带上就退回内置值
     from version import VERSION
 except Exception:
-    VERSION = "3.2.3"
+    VERSION = "3.2.4"
 
 # 打包成窗口程序后，父进程自己没有控制台；这时每启动一次 ffmpeg（控制台程序），
 # Windows 都会给它新建一个控制台窗口 —— 就是用户看到的一闪而过的黑框。
@@ -157,8 +157,8 @@ _KEY_MISSING_HINT = "KEY_MISSING"
 _AUDIO_MAGIC = (b"fLaC", b"OggS")
 
 _NO_EKEY_TEXT = (
-    "解密结果不是有效音频：QQ音乐本地可能缺少这首歌的密钥（ekey）。"
-    "请先在 QQ音乐里播放一遍，再完全退出并重新打开 QQ音乐，然后重试。"
+    "这首歌没有拿到有效音频，通常是 QQ音乐本地缺 ekey。"
+    "先在 QQ音乐里播放一遍，再完全退出并重新打开 QQ音乐，然后重试。"
 )
 
 
@@ -295,6 +295,17 @@ class Runner:
         flac_path = os.path.join(self.flac_dir, stem + track.plain_ext)
         mp3_path = os.path.join(self.mp3_dir, stem + ".mp3")
         return flac_path, mp3_path
+
+    def _plain_dir(self, track):
+        """明文音频该挪进哪个输出文件夹：按扩展名归类。"""
+        ext = (getattr(track, "ext", "") or "").lower()
+        if ext == ".flac":
+            return self.flac_dir
+        if ext in (".ogg", ".opus"):
+            return self.ogg_dir
+        if ext == ".mp3":
+            return self.mp3_dir
+        return None
 
     def _decrypt_one(self, track, dst):
         """解一首，直接落到最终路径。
@@ -516,33 +527,43 @@ class Runner:
                 plain = getattr(track, "is_plain", False)
                 try:
                     if plain:
-                        # 本地明文音频：没有解密这回事，源文件永远保留
-                        if self.no_mp3 or track.kind == "mp3":
+                        # 本地明文音频：没有解密这回事，按扩展名挪进对应的输出文件夹
+                        target_dir = self._plain_dir(track)
+                        if target_dir is None:
                             result["skip"] += 1
                             track.status = "local"
-                            track.message = ("本地文件，无需解密" if self.no_mp3
-                                             else "已经是 MP3")
+                            track.message = "无法识别的音频格式，保持原位"
                             self._emit("item", {"track": track, "state": "skip",
                                                 "message": track.message})
-                            self._emit("progress", {"phase": "解密", "done": done,
-                                                    "total": total})
-                            emit_progress("解密", done, total)
-                            continue
-                        if os.path.exists(mp3_path) and not self.force:
-                            result["skip"] += 1
-                            track.status = "skipped"
-                            track.message = "MP3 已存在"
-                            self._emit("item", {"track": track, "state": "skip",
-                                                "message": track.message})
-                            self._conv_done += 1
-                            self._emit("progress", {"phase": "转码", "done": self._conv_done,
-                                                    "total": self._conv_total})
                         else:
-                            conv.submit(converter.Job(track.path, mp3_path, keep_src=True,
-                                                      force=self.force, track=track,
-                                                      embed_cover=self.embed_cover))
-                            self._emit("item", {"track": track, "state": "convert",
-                                                "message": "等待转码"})
+                            src = os.path.abspath(track.path)
+                            dst = os.path.join(target_dir, os.path.basename(src))
+                            if os.path.abspath(dst) == src:
+                                result["skip"] += 1
+                                track.status = "done"
+                                track.message = "已在输出文件夹"
+                                self._emit("item", {"track": track, "state": "done",
+                                                    "message": track.message})
+                            else:
+                                try:
+                                    os.makedirs(target_dir, exist_ok=True)
+                                    if os.path.exists(dst):
+                                        force_remove(dst)   # 同名覆盖
+                                    shutil.move(src, dst)
+                                    track.status = "done"
+                                    track.message = "已移到 %s" % os.path.basename(target_dir)
+                                    result["moved"] = result.get("moved", 0) + 1
+                                    self._emit("item", {"track": track, "state": "done",
+                                                        "message": track.message,
+                                                        "moved_to": dst})
+                                except OSError as e:
+                                    result["fail"] += 1
+                                    track.status = "failed"
+                                    track.message = "移动失败：%s" % e
+                                    self._log("error", "%s 移动失败：%s"
+                                              % (os.path.basename(src), e))
+                                    self._emit("item", {"track": track, "state": "fail",
+                                                        "message": track.message})
                         self._emit("progress", {"phase": "解密", "done": done, "total": total})
                         emit_progress("解密", done, total)
                         continue
@@ -653,8 +674,8 @@ class Runner:
             if result["fail"]:
                 self._log("info", "失败的大多是音质不支持或缺密钥：TuneFree 只能处理标准/HQ/SQ，"
                                   "臻品音质、臻品母带、杜比全景声都解不开；"
-                                  "提示「解密结果不是有效音频」的歌，先在 QQ音乐里播放一遍，"
-                                  "再完全退出并重新打开 QQ音乐后重试")
+                                  "遇到「解密结果不是有效音频」，先在 QQ音乐里播放一遍这首歌，"
+                                  "再重新解密")
         self._emit("summary", result)
         return result
 

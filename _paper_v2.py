@@ -369,6 +369,7 @@ QSlider#setSlider::handle:horizontal { width: 11px; height: 11px; margin: -4px 0
 QPushButton#swatchBtn { border-radius: 4px; border: 1px solid %(line)s; }
 QDialog#settingsDlg { background: %(page)s; border: 1px solid %(line)s; border-radius: 14px; }
 QDialog#updateDlg { background: %(page)s; border: 1px solid %(line)s; border-radius: 14px; }
+QDialog#doneDlg { background: %(page)s; border: 1px solid %(line)s; border-radius: 14px; }
 QFrame#dlgBar { background: transparent; border: none; border-bottom: 1px solid %(line)s; }
 QLabel#dlgTitle { color: %(fg)s; font-size: 14px; font-weight: 700; letter-spacing: 0.4px; }
 QPushButton#dlgClose { background: transparent; border: none; border-radius: 6px; color: %(sub)s;

@@ -93,7 +93,7 @@ try:  # 版本号统一放在 version.py，老版本打包里没有这个文件�
         SITE_URL, SITE_PRIMARY, SITE_PAGE, LANZOU_URL, LANZOU_PWD,
     )
 except Exception:  # pragma: no cover
-    VERSION = "3.2.3"
+    VERSION = "3.2.4"
     DOWNLOAD_URL = ""
     LANZOU_URL = ""
     LANZOU_PWD = ""
@@ -759,6 +759,10 @@ QPushButton#ghostBtn {
 QPushButton#ghostBtn:hover { background: #f1f0ea; color: #26251e; }
 QPushButton#ghostBtn:pressed { background: #e9e8e1; }
 QPushButton#ghostBtn:checked { background: #fdece5; color: #cf4a12; }
+QPushButton#updatePill { background: #fdece5; border: 1px solid #f6d3bf; border-radius: 16px;
+    padding: 0 12px; color: #cf4a12; font-size: 11.5px; }
+QPushButton#updatePill:hover { background: #f9d8c6; }
+QPushButton#updatePill[ready="true"] { background: #e6f4ea; border-color: transparent; color: #2f7d4f; }
 
 QLabel#connPill {
     background: #f4f3ee;
@@ -1274,6 +1278,10 @@ QPushButton#ghostBtn {
 QPushButton#ghostBtn:hover { background: #17181b; color: #f4f4f6; }
 QPushButton#ghostBtn:pressed { background: #202224; }
 QPushButton#ghostBtn:checked { background: #14242f; color: #7fd0ff; }
+QPushButton#updatePill { background: #2a1f14; border: 1px solid #4a3620; border-radius: 16px;
+    padding: 0 12px; color: #ffb277; font-size: 11.5px; }
+QPushButton#updatePill:hover { background: #3a2a1a; }
+QPushButton#updatePill[ready="true"] { background: #14242f; border-color: transparent; color: #7fd0ff; }
 
 QLabel#connPill {
     background: #121212;
@@ -2860,6 +2868,8 @@ class GlyphButton(QAbstractButton):
                   "dark": ("#FF857A", "#FFA196", "#2C1616")},
         "trash": {"light": ("#8a8578", "#cf2d56", "#fbe9ee"),
                   "dark": ("#a9aaac", "#ff6161", "#2a1618")},
+        "refresh": {"light": ("#6f6b62", "#3d3a34", "#efece6"),
+                    "dark": ("#b9babd", "#ffffff", "#26262a")},
     }
 
     def __init__(self, kind, parent=None, size=34):
@@ -2906,6 +2916,11 @@ class GlyphButton(QAbstractButton):
             body.lineTo(cx - r * 0.32, cy + r * 0.78)
             body.closeSubpath()
             path.addPath(body)
+        elif self.kind == "refresh":
+            # 顺时针一段开口圆弧，箭头在 paintEvent 里单独填实心
+            ring = QRectF(cx - r * 0.90, cy - r * 0.90, r * 1.80, r * 1.80)
+            path.arcMoveTo(ring, 70)
+            path.arcTo(ring, 70, 280)
         else:
             path.moveTo(cx, cy + r * 0.95)
             path.cubicTo(cx - r * 1.60, cy - r * 0.10, cx - r * 0.66, cy - r * 1.24, cx, cy - r * 0.38)
@@ -2927,14 +2942,29 @@ class GlyphButton(QAbstractButton):
         cx, cy = self.width() / 2.0, self.height() / 2.0
         r = min(self.width(), self.height()) * 0.27
         shape = self._shape(cx, cy, r)
-        if self.kind == "trash":
+        if self.kind in ("trash", "refresh"):
             sp = QPen(color)
-            sp.setWidthF(1.35)
+            sp.setWidthF(2.0 if self.kind == "refresh" else 1.35)
             sp.setJoinStyle(Qt.RoundJoin)
             sp.setCapStyle(Qt.RoundCap)
             p.setPen(sp)
             p.setBrush(Qt.NoBrush)
             p.drawPath(shape)
+            if self.kind == "refresh":
+                import math
+                th = math.radians(70)
+                tx, ty = -math.sin(th), -math.cos(th)    # 切向（屏幕逆时针）
+                nx, ny = math.cos(th), -math.sin(th)     # 外法向
+                tip = QPointF(cx + r * 0.90 * math.cos(th), cy - r * 0.90 * math.sin(th))
+                L, W = r * 0.50, r * 0.33
+                arrow = QPainterPath()
+                arrow.moveTo(tip)
+                arrow.lineTo(tip.x() - tx * L + nx * W, tip.y() - ty * L + ny * W)
+                arrow.lineTo(tip.x() - tx * L - nx * W, tip.y() - ty * L - ny * W)
+                arrow.closeSubpath()
+                p.setPen(Qt.NoPen)
+                p.setBrush(color)
+                p.drawPath(arrow)
         else:
             # 默认就是实心：上方一点高光、下方一点点压暗，避免纯色像贴图。
             grad = QLinearGradient(0, cy - r, 0, cy + r)
@@ -3103,6 +3133,7 @@ class LyricPanel(QWidget):
         self.lyric_style = "line"          # effective style currently rendered
         self._requested_style = "line"     # style chosen by the user (may be karaoke without qrc)
         self._has_qrc = False              # True only after a real QRC word map has been loaded
+        self._style_hint_until = 0.0       # 只在切换/切歌后短暂显示「暂无逐字」
         self._now_ms = 0
         # 扫过进度原来每 48ms 才跳一格（播放器 position 的刷新间隔），
         # 现在改成「收到位置信号时记锚点，之后按墙上时钟外推」，
@@ -3136,6 +3167,8 @@ class LyricPanel(QWidget):
         self._fade_anim = None
         self._areas = {}       # 当前帧的可点区域（播放/上一首/下一首/格式/进度/返回）
         self._hot = None
+        self._vol_drag = False
+        self._vol_pop_until = 0.0   # 拖完音量后 1 秒内仍把数字浮在滑块上方
 
     # ---- 动画属性 ----
     def _get_pos(self):
@@ -3208,6 +3241,7 @@ class LyricPanel(QWidget):
                 self.cover = pix
         self._qrc_map = {}
         self._has_qrc = False
+        self._style_hint_until = time.monotonic() + 2.5
         self._refresh_style()
         self._fade_in(220)
         self.update()
@@ -3232,6 +3266,7 @@ class LyricPanel(QWidget):
         self._tr_map = {}
         self._qrc_map = {}
         self._has_qrc = False
+        self._style_hint_until = time.monotonic() + 2.5
         for item in self.trans:
             try:
                 self._tr_map[int(item[0])] = item[1]
@@ -3363,6 +3398,8 @@ class LyricPanel(QWidget):
 
     def set_style(self, style):
         self._requested_style = "karaoke" if style == "karaoke" else "line"
+        if self._requested_style == "karaoke":
+            self._style_hint_until = time.monotonic() + 2.5
         self._refresh_style()
         self.update()
         self._sync_timer()
@@ -3488,15 +3525,14 @@ class LyricPanel(QWidget):
         bottom = int(sheet.bottom() - inner)
         center_y = int((top + bottom) * 0.5)
         # 左侧整列在顶栏和底部内边距之间垂直居中：封面太高会让重心全吊在上半屏。
-        hint_on = (getattr(self, "_requested_style", getattr(self, "lyric_style", "line")) == "karaoke"
-                   and not getattr(self, "_has_qrc", False))
+        # 「暂无逐字歌词」的提示画在切换按钮右侧，不再参与版式计算，
+        # 否则切到无逐字的歌时整列会上下跳、小窗里连封面都会缩水。
         avail_h = bottom - top
-        block_h = cover + 274 + (24 if hint_on else 0)
-        # 逐字回退提示占 24px；在 1060×620 这类小窗里先把封面收一点，
-        # 让整列仍完整落在顶栏与底边之间，而不是把提示挤出画面。
+        block_h = cover + 274
+        # 小窗里先把封面收一点，让整列仍完整落在顶栏与底边之间。
         if block_h > avail_h:
             cover = max(190, cover - (block_h - avail_h))
-            block_h = cover + 274 + (24 if hint_on else 0)
+            block_h = cover + 274
         left_x = inner
         gap = int(max(46, round(w * 0.055)))
         right_x = left_x + cover + gap
@@ -3783,7 +3819,7 @@ class LyricPanel(QWidget):
             p.drawText(orr, Qt.AlignCenter, seq)
         p.restore()
 
-    def _draw_style_switch(self, p, x, y):
+    def _draw_style_switch(self, p, x, y, limit_right=None):
         """逐行/逐字模式切换：和格式、顺序一起收进左下控件区。"""
         c = self._stage_colors()
         sw, sh = 112, 28
@@ -3817,13 +3853,21 @@ class LyricPanel(QWidget):
             p.setPen(QColor(c["page"] if active else c["fg2"]))
             p.drawText(r, Qt.AlignCenter, label)
             self._areas[key] = r
-        if req == "karaoke" and not getattr(self, "_has_qrc", False):
+        # 「暂无逐字」只在刚切换、刚切歌的 2.5 秒里出现，而且不越过左列右边界，
+        # 免得这行字压到右边的歌词上。
+        if (req == "karaoke" and not getattr(self, "_has_qrc", False)
+                and getattr(self, "_style_hint_until", 0.0) > time.monotonic()):
             fh = QFont(self.font())
             fh.setPixelSize(11)
             p.setFont(fh)
             p.setPen(QColor(c["warn"]))
-            p.drawText(QRectF(x, y + sh + 6, 260, 18),
-                       Qt.AlignLeft | Qt.AlignVCenter, "暂无逐字歌词 · 已按逐行显示")
+            hx = x + sw + 10
+            avail = 140.0
+            if limit_right is not None:
+                avail = min(avail, max(0.0, limit_right - hx))
+            if avail >= 44:
+                p.drawText(QRectF(hx, y + sh / 2.0 - 9, avail, 18),
+                           Qt.AlignLeft | Qt.AlignVCenter, "暂无逐字")
         p.restore()
 
     def _draw_header(self, p, m):
@@ -3964,8 +4008,80 @@ class LyricPanel(QWidget):
         areas["fmt"] = QRectF(pad, ry, 76, 28)
         areas["order"] = QRectF(pad + 83, ry, 60, 28)
         self._draw_controls(p, areas)
-        self._draw_style_switch(p, pad + 151, ry)
+        self._draw_style_switch(p, pad + 151, ry, limit_right=pad + cover)
+        # 第三排：音量。拖动时滑块正上方浮出百分比，停手 1 秒后收起。
+        vy = ry + 28 + 26
+        vol_w = max(150.0, cover * 0.62)
+        vol_rect = QRectF(pad, vy, vol_w, 18)
+        areas["volume"] = vol_rect.adjusted(-6, -6, 6, 8)
+        self._draw_volume(p, vol_rect)
         p.restore()
+
+    def _draw_volume(self, p, rect):
+        """第三排音量条：细轨 + 橙色填充 + 小圆点，拖动时上方浮出百分比。"""
+        win = self.window()
+        c = self._stage_colors()
+        try:
+            vol = int(win.volume.value())
+        except Exception:
+            vol = 80
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing, True)
+        p.setRenderHint(QPainter.TextAntialiasing, True)
+        f = p.font()
+        f.setPixelSize(11)
+        f.setWeight(QFont.Medium)
+        p.setFont(f)
+        p.setPen(QColor(c["sub"]))
+        p.drawText(QRectF(rect.x(), rect.y() - 1, 30, rect.height()),
+                   Qt.AlignLeft | Qt.AlignVCenter, "音量")
+        track = QRectF(rect.x() + 34, rect.center().y() - 1.5,
+                       max(60.0, rect.width() - 34), 3)
+        path = QPainterPath()
+        path.addRoundedRect(track, 1.5, 1.5)
+        p.fillPath(path, QColor(c["line"]))
+        ratio = max(0.0, min(1.0, vol / 100.0))
+        if ratio > 0:
+            fill = QRectF(track.x(), track.y(), max(3.0, track.width() * ratio), 3)
+            path = QPainterPath()
+            path.addRoundedRect(fill, 1.5, 1.5)
+            p.fillPath(path, QColor(c["accent"]))
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(c["accent"]))
+        p.drawEllipse(QPointF(track.x() + track.width() * ratio,
+                              track.center().y()), 5, 5)
+        if time.time() < getattr(self, "_vol_pop_until", 0.0):
+            txt = "%d%%" % vol
+            bw, bh = 42.0, 20.0
+            bx = track.x() + track.width() * ratio - bw / 2.0
+            bx = max(track.x(), min(bx, track.right() - bw))
+            bubble = QRectF(bx, track.y() - bh - 10, bw, bh)
+            path = QPainterPath()
+            path.addRoundedRect(bubble, 6, 6)
+            p.setPen(QPen(QColor(c["line"]), 1))
+            p.setBrush(QColor(c["chip"]))
+            p.drawPath(path)
+            p.setPen(QColor(c["fg"]))
+            p.drawText(bubble, Qt.AlignCenter, txt)
+        p.restore()
+
+    def _vol_set(self, x):
+        """把点击/拖动位置换算成 0-100 音量；同步托盘滑块，1 秒内保留数字。"""
+        win = self.window()
+        r = self._areas.get("volume")
+        if r is None:
+            return
+        left = r.x() + 6 + 34.0
+        right = r.right() - 6
+        if right <= left:
+            return
+        ratio = max(0.0, min(1.0, (x - left) / (right - left)))
+        try:
+            win.volume.setValue(int(round(ratio * 100)))
+        except Exception:
+            return
+        self._vol_pop_until = time.time() + 1.0
+        self.update()
 
     def paintEvent(self, event):
         m = self._play_metrics()
@@ -4131,6 +4247,10 @@ class LyricPanel(QWidget):
             win.toggle_play_order()
             self.update()
             return
+        if areas.get("volume") is not None and areas["volume"].contains(pos):
+            self._vol_drag = True
+            self._vol_set(pos.x())
+            return
         if areas.get("seek") is not None and areas["seek"].contains(pos):
             self._emit_seek(pos.x())
             return
@@ -4139,6 +4259,9 @@ class LyricPanel(QWidget):
 
     def mouseReleaseEvent(self, event):
         self._drag_press = None
+        if self._vol_drag:
+            self._vol_drag = False
+            QTimer.singleShot(1100, self.update)   # 1 秒后把浮出的数字收掉
         super().mouseReleaseEvent(event)
 
     def mouseDoubleClickEvent(self, event):
@@ -4150,6 +4273,9 @@ class LyricPanel(QWidget):
         super().mouseDoubleClickEvent(event)
 
     def mouseMoveEvent(self, event):
+        if getattr(self, "_vol_drag", False) and (event.buttons() & Qt.LeftButton):
+            self._vol_set(event.position().x())
+            return
         press = getattr(self, "_drag_press", None)
         if press is not None and (event.buttons() & Qt.LeftButton):
             if (event.globalPosition().toPoint() - press).manhattanLength() >= QApplication.startDragDistance():
@@ -4164,7 +4290,7 @@ class LyricPanel(QWidget):
         pos = event.position()
         hot = None
         for key in ("play", "prev", "next", "fmt", "order", "seek", "back", "style_line", "style_karaoke",
-                    "win_min", "win_max", "win_close"):
+                    "volume", "win_min", "win_max", "win_close"):
             r = self._areas.get(key)
             if r is not None and r.contains(pos):
                 hot = key
@@ -5952,6 +6078,7 @@ class TuneFreeWindow(QMainWindow):
         self.checked = set()
         self._out_rows = {}
         self._removed_sources = set()   # 本次跑动中按设置删掉的加密源，结算时一次性收起
+        self._moved_plain = set()       # 本次跑动中挪进输出目录的明文源，结算时重扫对齐
         self._output_tracks = []        # output 里没有源文件对应的明文，也当成歌曲列出来
         self._suppressed_stems = set()  # 删过源的歌，成品行先压住，等下次重新扫描
 
@@ -5965,6 +6092,7 @@ class TuneFreeWindow(QMainWindow):
 
         self.select_mode = False
         self.show_status = False
+        self._last_auto_refresh = 0.0   # 窗口切回来自动对账，60 秒最多一次
         self.session = None
         self._scan_session = None
         self._attach_thread = None
@@ -5996,6 +6124,11 @@ class TuneFreeWindow(QMainWindow):
         self.update_checker = UpdateChecker()
         self.update_checker.found.connect(self.on_update_found)
         self.update_checker.failed.connect(self.on_update_failed)
+        # 后台静默更新：下载不挡窗口，就绪后等用户点「重启更新」
+        self._update_downloading = False
+        self._update_ready_source = ""
+        self._update_ready_version = ""
+        self._bg_update_exit = False
 
         # 第 11 节那几项：托盘、通知、媒体键、迷你播放器
         self.ui_tray = True
@@ -6022,6 +6155,7 @@ class TuneFreeWindow(QMainWindow):
         self.restore_settings()
         self._apply_behavior_settings()
         self.apply_stylesheet()
+        self._check_ready_update()      # 上次后台下好的更新包，直接把「重启更新」摆出来
         self.refresh_view()
 
         # 每 2 秒确认一次 QQ 音乐还活着：进程被杀了要立刻变回「未连接」
@@ -6119,11 +6253,55 @@ class TuneFreeWindow(QMainWindow):
             box.selectAll()
 
     def restart_scan(self):
-        if self._runner is not None:
+        if self._runner_thread is not None and self._runner_thread.isRunning():
             self.notify("正在转换，等这一轮跑完再重新扫描")
             return
         if self.input_dir and os.path.isdir(self.input_dir):
             self.start_scan()
+
+    def refresh_library(self, manual=False):
+        """按本地文件夹重扫一遍列表。返回是否真的启动了扫描。"""
+        if self._runner_thread is not None and self._runner_thread.isRunning():
+            if manual:
+                self.notify("正在转换，等这一轮跑完再刷新")
+            return False
+        if getattr(self, "_scan_worker", None) is not None:
+            if manual:
+                self.notify("正在扫描，稍等一下")
+            return False
+        if self.select_mode:
+            if manual:
+                self.notify("正在勾选歌曲，先退出选择模式再刷新")
+            return False
+        if not self.input_dir or not os.path.isdir(self.input_dir):
+            if manual:
+                self.notify("还没选歌曲文件夹")
+            return False
+        self.start_scan(block=False)
+        return True
+
+    def on_refresh_clicked(self):
+        if self.refresh_library(manual=True):
+            self.notify("正在按本地最新内容重扫…")
+
+    def changeEvent(self, event):
+        if event.type() == QEvent.ActivationChange and self.isActiveWindow():
+            self._maybe_auto_refresh()
+        super().changeEvent(event)
+
+    def _maybe_auto_refresh(self):
+        """用户切回本窗口时顺手对一次账，60 秒内不重复扫。"""
+        now = time.monotonic()
+        if now - getattr(self, "_last_auto_refresh", 0.0) < 60.0:
+            return
+        if getattr(self, "_scan_worker", None) is not None:
+            return
+        if self._runner_thread is not None and self._runner_thread.isRunning():
+            return
+        if not self.rows:
+            return
+        self._last_auto_refresh = now
+        self.refresh_library(manual=False)
 
     def _delete_shortcut(self):
         if self.select_mode and self.checked:
@@ -6478,6 +6656,12 @@ class TuneFreeWindow(QMainWindow):
         self.folder_btn.clicked.connect(self.choose_folder)
         lay.addWidget(self.folder_btn)
 
+        # 刷新：文件夹在程序外被改过（加歌、删歌、挪走），点一下让列表跟上
+        self.refresh_btn = GlyphButton("refresh", self, 34)
+        self.refresh_btn.setToolTip("重新扫描歌曲文件夹，与本地实际内容对齐")
+        self.refresh_btn.clicked.connect(self.on_refresh_clicked)
+        lay.addWidget(self.refresh_btn)
+
         lay.addStretch(1)
 
         self.search_box = QLineEdit()
@@ -6494,6 +6678,16 @@ class TuneFreeWindow(QMainWindow):
         self.conn_pill.setAlignment(Qt.AlignCenter)
         self.conn_pill.setToolTip("QQ 音乐注入状态，转码前需要它是绿的")
         lay.addWidget(self.conn_pill, 0, Qt.AlignVCenter)
+
+        # 更新提示：平时藏着；后台下载中显示进度，就绪后变成「重启更新」
+        self.update_pill = QPushButton("")
+        self.update_pill.setObjectName("updatePill")
+        self.update_pill.setFixedHeight(32)
+        self.update_pill.setCursor(Qt.PointingHandCursor)
+        self.update_pill.setVisible(False)
+        self.update_pill.clicked.connect(self.on_update_pill_clicked)
+        lay.addWidget(self.update_pill, 0, Qt.AlignVCenter)
+
         sep1 = QFrame()
         sep1.setObjectName("topSep")
         sep1.setFixedSize(1, 18)
@@ -7108,6 +7302,10 @@ QLabel#connPill { background: %(chip)s; border: 1px solid %(line)s; border-radiu
     padding: 0 13px; color: %(sub)s; font-size: %(fs_conn)spx; }
 QLabel#connPill[ok="true"] { background: %(ok_soft)s; border-color: transparent; color: %(ok)s; }
 QLabel#connPill[ok="false"] { background: %(chip)s; border-color: %(line)s; color: %(sub)s; }
+QPushButton#updatePill { background: %(accent_soft)s; border: 1px solid %(accent_line)s;
+    border-radius: 16px; padding: 0 12px; color: %(accent)s; font-size: %(fs_conn)spx; }
+QPushButton#updatePill:hover { background: %(accent)s; color: #ffffff; }
+QPushButton#updatePill[ready="true"] { background: %(ok_soft)s; border-color: transparent; color: %(ok)s; }
 QPushButton#pillBtn { background: %(chip)s; border: 1px solid %(line)s; border-radius: 10px;
     padding: 0 16px; color: %(fg2)s; font-size: %(fs_pill)spx; }
 QPushButton#pillBtn:hover { border-color: %(accent_line)s; color: %(fg)s; }
@@ -7946,8 +8144,7 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
                 return
             try:
                 import lyrics as lyric_mod
-                info = lyric_mod.load_for(name, tracks[0].duration)
-                self._lyric_cache[name] = info
+                info = lyric_mod.load_cover(name, tracks[0].duration)
                 cover = info.get("cover")
                 cand = info.get("matched")
                 new_title = getattr(cand, "title", "") if cand is not None else ""
@@ -7970,7 +8167,7 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         def work():
             from concurrent.futures import ThreadPoolExecutor
             try:
-                with ThreadPoolExecutor(max_workers=4) as pool:
+                with ThreadPoolExecutor(max_workers=6) as pool:
                     list(pool.map(one, names))
             finally:
                 self._covers_loading = False
@@ -8976,8 +9173,8 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
             self.choose_folder()
             if not self.input_dir:
                 return
-        pool = [t for t in self.rows
-                if not t.is_out and not getattr(t, "is_plain", False)]
+        # 明文音频也一起处理：转换任务会把它们按格式挪进 flac/ogg/mp3 目录
+        pool = [t for t in self.rows if not t.is_out]
         targets = [t for t in pool if t.path in self.checked]
         if not targets:
             targets = pool
@@ -9057,6 +9254,8 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
                     self._run_done += 1
                 if payload.get("message"):
                     track.message = payload["message"]
+                if payload.get("moved_to"):
+                    self._moved_plain.add(track.path)
                 if state == "done":
                     mp3 = os.path.join(self.output_root() or
                                        os.path.join(self.input_dir or "", "output"),
@@ -9140,6 +9339,13 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         if not getattr(self, "_run_summary_seen", False):
             self.task_panel.finish()       # 中途停止、没等到 summary：别让进度条一直挂着
         self.hide_status_if_idle()
+        if self._moved_plain:
+            # 明文已经挪进输出目录，输入列表和输出列表都要按磁盘重算一遍
+            self._moved_plain.clear()
+            self.refresh_library(manual=False)
+        # 转换结束、手头空下来了，正好有下好的更新就提醒一次
+        if self._update_ready_source and self.isVisible():
+            QTimer.singleShot(600, self._prompt_restart_update)
 
     def _apply_removed_sources(self):
         """本次跑动删掉了加密源：转换中不重排，结束后一次把行收掉。"""
@@ -9828,9 +10034,9 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         lanzou.setObjectName("secondaryBtn")
         lanzou.clicked.connect(self._open_lanzou)
         row.addWidget(lanzou)
-        go = QPushButton("立即更新")
+        go = QPushButton("后台下载并退出")
         go.setObjectName("primaryBtn")
-        go.clicked.connect(self.start_self_update)
+        go.clicked.connect(lambda: self.start_self_update(exit_after=True))
         row.addWidget(go)
         lay.addLayout(row)
 
@@ -9877,63 +10083,163 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         else:
             self.notify("已打开蓝奏云下载页")
 
-    def start_self_update(self):
-        """点「立即更新」：转换先停干净，再后台下包、解压、写覆盖脚本。"""
+    def start_self_update(self, exit_after=False):
+        """点「后台下载并退出」：下载转到后台，窗口缩到托盘继续用。
+
+        ``exit_after=True`` 是更新弹窗主按钮的语义：下载完就退出进程，
+        下次启动用 ready.json 提示「重启更新」。
+        """
         if not can_self_update():
             self._open_update_page()
             return
-        thread = getattr(self, "_runner_thread", None)
-        if thread is not None and thread.is_alive():
-            self.notify("等这次转换结束再更新")
+        if self._update_downloading:
+            self.notify("更新包正在后台下载，可以继续用", 2400)
+            return
+        if self._runner_thread is not None and self._runner_thread.isRunning():
+            self.notify("等这次转换结束再更新", 2600)
             return
         version = self._update_version
         zip_path = os.path.join(self.cache_path("update"), "TuneFree-%s.zip" % version)
         os.makedirs(os.path.dirname(zip_path), exist_ok=True)
-        self._update_bar.setVisible(True)
-        self._update_bar.setValue(0)
-        self._update_status.setVisible(True)
-        self._update_status.setText("正在准备…")
-        self._update_go.setEnabled(False)
-        self._update_later.setEnabled(False)
-
+        dlg = getattr(self, "_update_dlg", None)
+        if dlg is not None:
+            dlg.accept()                 # 关掉弹窗，别挡着人继续用
+        self._update_downloading = True
+        self._set_update_pill("更新下载中 0%")
         worker = UpdateDownloader(version, zip_path, self)
-        worker.stage.connect(self._update_status.setText)
+        worker.stage.connect(self._on_update_stage)
         worker.progress.connect(self._on_update_progress)
         worker.finished.connect(self._on_update_ready)
         self._update_worker = worker
         worker.start()
+        if exit_after:
+            # 让下载在后台跑完：窗口先藏起来（有托盘就留在托盘），下载完再退进程
+            self._bg_update_exit = True
+            QApplication.setQuitOnLastWindowClosed(False)
+            self.hide()
+
+    def _set_update_pill(self, text, ready=False):
+        btn = getattr(self, "update_pill", None)
+        if btn is None:
+            return
+        btn.setText(text)
+        btn.setProperty("ready", "true" if ready else "false")
+        try:
+            btn.style().unpolish(btn)
+            btn.style().polish(btn)
+        except Exception:
+            pass
+        btn.setVisible(bool(text))
+
+    def on_update_pill_clicked(self):
+        if self._update_downloading:
+            self.notify("更新包正在后台下载，可以继续用", 2400)
+            return
+        if self._update_ready_source:
+            self._prompt_restart_update()
+            return
+        self.start_self_update()        # 失败态：点一下重试
+
+    def _on_update_stage(self, text):
+        if self._update_downloading and text:
+            self._set_update_pill(text.replace("正在", "").replace("…", "").strip()[:18])
 
     def _on_update_progress(self, done, total):
+        if not self._update_downloading:
+            return
         if total > 0:
-            percent = int(done * 100 / total)
-            self._update_bar.setValue(percent)
-            self._update_status.setText("正在下载… %d%%（%.1f / %.1f MB）"
-                                        % (percent, done / 1048576.0, total / 1048576.0))
+            self._set_update_pill("更新下载中 %d%%" % int(done * 100 / total))
         else:
-            self._update_status.setText("正在下载… %.1f MB" % (done / 1048576.0))
+            self._set_update_pill("更新下载中 %.1f MB" % (done / 1048576.0))
+
+    def _update_ready_path(self):
+        return os.path.join(self.cache_path("update"), "ready.json")
+
+    def _write_update_ready(self, version, source):
+        try:
+            path = self._update_ready_path()
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump({"version": version, "source": source, "time": time.time()},
+                          fh, ensure_ascii=False)
+        except Exception:
+            logging.warning("写更新就绪标记失败", exc_info=True)
+
+    def _read_update_ready(self):
+        try:
+            with open(self._update_ready_path(), "r", encoding="utf-8") as fh:
+                info = json.load(fh)
+        except Exception:
+            return None
+        if not isinstance(info, dict):
+            return None
+        source = info.get("source") or ""
+        if not source or not os.path.isdir(source):
+            return None
+        return info
+
+    def _check_ready_update(self):
+        """上次已经下好的更新包：启动时直接把「重启更新」摆出来。"""
+        info = self._read_update_ready()
+        if not info:
+            return
+        self._update_ready_version = info.get("version") or ""
+        self._update_ready_source = info.get("source") or ""
+        self._set_update_pill("重启更新 v%s" % self._update_ready_version, ready=True)
 
     def _on_update_ready(self, ok, payload):
+        self._update_downloading = False
         if not ok:
-            self._update_status.setText(
-                "更新失败：%s · 可以点「蓝奏云下载」手动安装" % payload)
-            self._update_go.setEnabled(True)
-            self._update_go.setText("重试")
-            self._update_later.setEnabled(True)
+            self._update_ready_source = ""
+            self._set_update_pill("更新失败，点这里重试")
+            if self._bg_update_exit:
+                QApplication.quit()
+            else:
+                self.notify("更新包下载失败：%s" % payload, 5000)
             return
-        self._update_bar.setValue(100)
-        self._update_status.setText("正在重启完成更新…")
+        self._update_ready_source = payload
+        self._update_ready_version = self._update_version
+        self._write_update_ready(self._update_version, payload)
+        self._set_update_pill("重启更新 v%s" % self._update_version, ready=True)
         try:
             prune_update_cache(self.cache_path("update"))
         except Exception:
             pass
+        if self._bg_update_exit:
+            # 用户选了「后台下载并退出」：下好就退，下次启动用 ready.json 提示
+            QApplication.quit()
+            return
+        self.notify_system("TuneFree 更新已就绪",
+                           "v%s 已下载完成，右上角点「重启更新」即可" % self._update_version)
+        busy = self._runner_thread is not None and self._runner_thread.isRunning()
+        if self.isVisible() and not busy:
+            QTimer.singleShot(300, self._prompt_restart_update)
+
+    def _prompt_restart_update(self):
+        if not self._update_ready_source:
+            return
+        box = QMessageBox(self)
+        box.setWindowTitle("更新已就绪")
+        box.setText("TuneFree %s 已经下载好了。\n现在重启更新吗？"
+                    % self._update_ready_version)
+        box.setIcon(QMessageBox.Question)
+        now_btn = box.addButton("立即重启更新", QMessageBox.AcceptRole)
+        box.addButton("稍后", QMessageBox.RejectRole)
+        box.setDefaultButton(now_btn)
+        box.exec()
+        if box.clickedButton() is now_btn:
+            self._restart_for_update()
+
+    def _restart_for_update(self):
+        if not self._update_ready_source:
+            return
         try:
-            script = write_update_script(payload, str(app_dir()))
+            script = write_update_script(self._update_ready_source, str(app_dir()))
         except Exception as e:
-            self._update_status.setText("写更新脚本失败：%s" % e)
-            self._update_go.setEnabled(True)
+            self.notify("写更新脚本失败：%s" % e, 5000)
             return
         self.save_settings()
-        QTimer.singleShot(500, lambda: self._run_update_script(script))
+        self._run_update_script(script)
 
     def _run_update_script(self, script):
         """把覆盖安装交给 bat，本进程退出让位。"""
@@ -10021,9 +10327,28 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         super().hideEvent(event)
 
     def closeEvent(self, event):
+        tray_hides = (self.ui_tray and self._tray is not None
+                      and self._tray.isVisible() and not self._really_quit)
+        # 更新包还在后台下载、而这次真的要退出：问一句，默认「后台下载并退出」
+        if self._update_downloading and not tray_hides:
+            box = QMessageBox(self)
+            box.setWindowTitle("更新还在下载")
+            box.setText("TuneFree 正在后台下载更新包。")
+            box.setInformativeText("现在退出的话，下载会在后台继续完成，"
+                                   "下次启动软件时直接提示重启更新。")
+            box.setIcon(QMessageBox.Question)
+            exit_btn = box.addButton("后台下载并退出", QMessageBox.AcceptRole)
+            box.addButton("继续下载，不退出", QMessageBox.RejectRole)
+            box.setDefaultButton(exit_btn)
+            box.exec()
+            if box.clickedButton() is exit_btn:
+                self._bg_update_exit = True
+                QApplication.setQuitOnLastWindowClosed(False)
+                self.hide()
+            event.ignore()
+            return
         # 托盘常驻：关窗口只是收起来，扫描/转换还在后台跑
-        if self.ui_tray and self._tray is not None and self._tray.isVisible() \
-                and not self._really_quit:
+        if tray_hides:
             event.ignore()
             self.hide()
             if not self._tray_hint_shown:

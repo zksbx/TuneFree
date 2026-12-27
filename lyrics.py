@@ -2,10 +2,12 @@
 """在线歌词与封面。
 
 只依赖标准库。默认走 QQ 音乐自己的公开接口（不需要登录、不需要 key）：
-    搜索   https://c.y.qq.com/soso/fcgi-bin/client_search_cp
+    搜索   smartbox（c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg）
+    详情   c.y.qq.com/v8/fcg-bin/fcg_play_single_song.fcg（补专辑 mid / 时长）
     歌词   https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg
     封面   https://y.gtimg.cn/music/photo_new/T002R300x300M000{albummid}.jpg
-QQ 接口失败时退到 LRCLIB（开源歌词库，无需 key）。
+搜索优先走 smartbox（快）再补前两条详情；老接口 client_search_cp 2026-12 起
+经常 500 / 卡住，只在 smartbox 空的时候兜底。QQ 接口失败时退到 LRCLIB（开源歌词库，无需 key）。
 
 对外：
     split_name(stem)              "保留 - 郭顶" -> ("保留", "郭顶")
@@ -25,6 +27,7 @@ import os
 import re
 import socket
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -194,14 +197,33 @@ def _keywords(title, artist):
     return uniq
 
 
-def search(keyword, limit=6):
-    """搜 QQ 音乐，返回 [Candidate]。网络异常时返回空列表。"""
-    if not keyword:
-        return []
-    url = ("https://c.y.qq.com/soso/fcgi-bin/client_search_cp"
-           "?p=1&n=%d&w=%s&format=json" % (limit, urllib.parse.quote(keyword)))
+_SEARCH_LEGACY = "https://c.y.qq.com/soso/fcgi-bin/client_search_cp"
+_SEARCH_SMARTBOX = "https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg"
+_SEARCH_DETAIL = "https://c.y.qq.com/v8/fcg-bin/fcg_play_single_song.fcg"
+# 批量补 300 首封面时别把接口打急：两次请求之间至少隔 0.18s
+_SEARCH_GAP = 0.18
+_SEARCH_CACHE_TTL = 600.0
+_last_search = [0.0]
+_search_cache = {}
+_search_lock = threading.Lock()
+
+
+def _throttle_search():
+    with _search_lock:
+        now = time.monotonic()
+        wait = _SEARCH_GAP - (now - _last_search[0])
+        if wait > 0:
+            time.sleep(wait)
+        _last_search[0] = time.monotonic()
+
+
+def _search_legacy(keyword, limit):
+    """老搜索接口：一次能拿到 albummid 和时长，现在经常 500 / 卡住。"""
+    url = ("%s?p=1&n=%d&w=%s&format=json"
+           % (_SEARCH_LEGACY, limit, urllib.parse.quote(keyword)))
     try:
-        data = _get_json(url)
+        # 这个接口经常挂着不回，等 2.5 秒就走 smartbox，别让几百首歌各等 6 秒
+        data = _get_json(url, timeout=2.5)
     except (urllib.error.URLError, socket.timeout, ValueError, OSError):
         return []
     songs = ((data.get("data") or {}).get("song") or {}).get("list") or []
@@ -217,6 +239,88 @@ def search(keyword, limit=6):
             item.get("interval") or 0,
         ))
     return [c for c in out if c.songmid]
+
+
+def _search_smartbox(keyword, limit):
+    """smartbox 搜索：只给 mid/歌名/歌手，专辑 mid 与时长要再查详情。"""
+    _throttle_search()
+    url = ("%s?key=%s&format=json&inCharset=utf8&outCharset=utf-8"
+           "&notice=0&platform=yqq.json&needNewCode=0"
+           % (_SEARCH_SMARTBOX, urllib.parse.quote(keyword)))
+    try:
+        data = _get_json(url)
+    except (urllib.error.URLError, socket.timeout, ValueError, OSError):
+        return []
+    items = (((data.get("data") or {}).get("song") or {}).get("itemlist") or [])
+    out = []
+    for item in items[:limit]:
+        mid = str(item.get("mid") or "")
+        if mid:
+            out.append(Candidate(mid, str(item.get("name") or ""),
+                                 str(item.get("singer") or ""), "", "", 0))
+    return out
+
+
+def _song_detail(songmid):
+    """查一首歌的专辑 mid、封面所属专辑名和时长。"""
+    _throttle_search()
+    url = ("%s?songmid=%s&format=json&platform=yqq"
+           % (_SEARCH_DETAIL, urllib.parse.quote(songmid)))
+    try:
+        data = _get_json(url)
+    except (urllib.error.URLError, socket.timeout, ValueError, OSError):
+        return None
+    rows = data.get("data") or []
+    if not rows:
+        return None
+    item = rows[0] or {}
+    album = item.get("album") or {}
+    singers = "/".join(str(a.get("name") or "") for a in (item.get("singer") or []))
+    info = item.get("songinfo") or {}
+    return {
+        "title": str(item.get("name") or item.get("title") or ""),
+        "artist": singers,
+        "album": str(album.get("name") or ""),
+        "albummid": str(album.get("mid") or ""),
+        "duration": int(info.get("interval") or 0),
+    }
+
+
+def _with_details(cands, limit):
+    """给 smartbox 结果补详情，补不到就保留原样（只是没有封面）。"""
+    out = []
+    for cand in cands[:limit]:
+        detail = _song_detail(cand.songmid)
+        if detail:
+            if detail["title"]:
+                cand.title = detail["title"]
+            if detail["artist"]:
+                cand.artist = detail["artist"]
+            cand.album = detail["album"]
+            cand.albummid = detail["albummid"]
+            cand.duration = detail["duration"]
+        out.append(cand)
+    return out
+
+
+def search(keyword, limit=6):
+    """搜 QQ 音乐，返回 [Candidate]。网络异常时返回空列表。
+
+    老接口优先（一次拿全），失败自动退 smartbox + 单曲详情；结果缓存 10 分钟。
+    """
+    if not keyword:
+        return []
+    key = keyword.strip().lower()
+    now = time.monotonic()
+    cached = _search_cache.get(key)
+    if cached is not None and now - cached[0] < _SEARCH_CACHE_TTL:
+        return list(cached[1])
+    # smartbox 快（0.2 秒内），只给前两条补详情就够挑封面；补不到再试老接口
+    cands = _with_details(_search_smartbox(keyword, limit), 2)
+    if not cands:
+        cands = _search_legacy(keyword, limit)
+    _search_cache[key] = (now, cands)
+    return cands
 
 
 def match(stem, duration=None, min_score=50):
@@ -496,3 +600,22 @@ def load_for(stem, duration, store=None, allow_network=True):
             result["cover"] = path
 
     return result
+
+
+def load_cover(stem, duration, store=None):
+    """只补封面，不碰歌词。
+
+    列表里几百首歌批量补图时用：少一次逐字歌词请求，速度快很多；
+    播放到某首时 apply_lyrics 仍会走 load_for 把歌词补上。
+    """
+    store = store or LyricStore(default_cache_dir())
+    title, artist = split_name(stem)
+    cached = store.cover_path(title, artist)
+    if cached:
+        return {"cover": cached, "matched": None, "hit": True}
+    cand = match(stem, duration)
+    if cand is None or not cand.albummid:
+        return {"cover": None, "matched": cand, "hit": False}
+    data = fetch_cover(cand.albummid)
+    path = store.write_cover(title, artist, data) if data else None
+    return {"cover": path, "matched": cand, "hit": bool(path)}
