@@ -6236,6 +6236,7 @@ class TuneFreeWindow(QMainWindow):
         self._update_ready_source = ""
         self._update_ready_version = ""
         self._bg_update_exit = False
+        self._update_prompt_pending = False
 
         # 第 11 节那几项：托盘、通知、媒体键、迷你播放器
         self.ui_tray = True
@@ -9462,8 +9463,11 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
             self._moved_plain.clear()
             self.refresh_library(manual=False)
         # 转换结束、手头空下来了，正好有下好的更新就提醒一次
-        if self._update_ready_source and self.isVisible():
-            QTimer.singleShot(600, self._prompt_restart_update)
+        if self._update_ready_source:
+            if self.isVisible():
+                QTimer.singleShot(600, self._maybe_prompt_restart)
+            else:
+                self._update_prompt_pending = True
 
     def _apply_removed_sources(self):
         """本次跑动删掉了加密源：转换中不重排，结束后一次把行收掉。"""
@@ -10119,7 +10123,8 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
             lay.addWidget(body)
 
         hint = QLabel(
-            '自动更新优先从蓝奏云下载，蓝奏云不可用时自动改用 GitHub。也可以点下面的「蓝奏云下载」手动安装。'
+            '点「立即更新」后下载转在后台，不耽误继续听歌和转换；装好了会提示你重启。'
+            '优先蓝奏云，不行再走 GitHub，也可以点「蓝奏云下载」手动安装。'
         )
         hint.setObjectName("metaText")
         hint.setTextFormat(Qt.RichText)
@@ -10152,9 +10157,9 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         lanzou.setObjectName("secondaryBtn")
         lanzou.clicked.connect(self._open_lanzou)
         row.addWidget(lanzou)
-        go = QPushButton("后台下载并退出")
+        go = QPushButton("立即更新")
         go.setObjectName("primaryBtn")
-        go.clicked.connect(lambda: self.start_self_update(exit_after=True))
+        go.clicked.connect(self.start_self_update)
         row.addWidget(go)
         lay.addLayout(row)
 
@@ -10201,20 +10206,17 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         else:
             self.notify("已打开蓝奏云下载页")
 
-    def start_self_update(self, exit_after=False):
-        """点「后台下载并退出」：下载转到后台，窗口缩到托盘继续用。
+    def start_self_update(self):
+        """点「立即更新」：更新包转到后台下载，窗口照常可用。
 
-        ``exit_after=True`` 是更新弹窗主按钮的语义：下载完就退出进程，
-        下次启动用 ready.json 提示「重启更新」。
+        下载进度显示在顶栏右侧的小胶囊上；下好后如果没在转换/搬运，
+        弹窗提示重启，有任务就等收尾时再提示。
         """
         if not can_self_update():
             self._open_update_page()
             return
         if self._update_downloading:
             self.notify("更新包正在后台下载，可以继续用", 2400)
-            return
-        if self._runner_thread is not None and self._runner_thread.isRunning():
-            self.notify("等这次转换结束再更新", 2600)
             return
         version = self._update_version
         zip_path = os.path.join(self.cache_path("update"), "TuneFree-%s.zip" % version)
@@ -10230,11 +10232,7 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         worker.finished.connect(self._on_update_ready)
         self._update_worker = worker
         worker.start()
-        if exit_after:
-            # 让下载在后台跑完：窗口先藏起来（有托盘就留在托盘），下载完再退进程
-            self._bg_update_exit = True
-            QApplication.setQuitOnLastWindowClosed(False)
-            self.hide()
+        self.notify("更新包已在后台下载，可以继续用", 2800)
 
     def _set_update_pill(self, text, ready=False):
         btn = getattr(self, "update_pill", None)
@@ -10254,7 +10252,10 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
             self.notify("更新包正在后台下载，可以继续用", 2400)
             return
         if self._update_ready_source:
-            self._prompt_restart_update()
+            if self._has_running_task():
+                self.notify("等这次任务结束再重启更新", 2600)
+            else:
+                self._prompt_restart_update()
             return
         self.start_self_update()        # 失败态：点一下重试
 
@@ -10324,14 +10325,36 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         except Exception:
             pass
         if self._bg_update_exit:
-            # 用户选了「后台下载并退出」：下好就退，下次启动用 ready.json 提示
+            # 用户下载中关掉了软件、选了后台完成：下好就退，下次启动提示
             QApplication.quit()
             return
         self.notify_system("TuneFree 更新已就绪",
                            "v%s 已下载完成，右上角点「重启更新」即可" % self._update_version)
-        busy = self._runner_thread is not None and self._runner_thread.isRunning()
-        if self.isVisible() and not busy:
-            QTimer.singleShot(300, self._prompt_restart_update)
+        if self.isVisible():
+            QTimer.singleShot(300, self._maybe_prompt_restart)
+        else:
+            # 缩在托盘里：等回到前台再提醒
+            self._update_prompt_pending = True
+
+    def _has_running_task(self):
+        """转换 / 解密搬运还在跑：这时候弹重启提示会打断人家。"""
+        runner = self._runner_thread
+        if runner is not None and runner.isRunning():
+            return True
+        attach = getattr(self, "_attach_thread", None)
+        if attach is not None and attach.isRunning():
+            return True
+        return False
+
+    def _maybe_prompt_restart(self):
+        """自动提醒：手头没任务就弹，有任务先记着，收尾时再弹。"""
+        if not self._update_ready_source:
+            return
+        if self._has_running_task():
+            self._update_prompt_pending = True
+            return
+        self._update_prompt_pending = False
+        self._prompt_restart_update()
 
     def _prompt_restart_update(self):
         if not self._update_ready_source:
@@ -10426,6 +10449,9 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
         super().showEvent(event)
         apply_titlebar_theme(self, self.is_dark)
         apply_round_window_mask(self)
+        # 下载好时用户不在窗口前（或正忙）：回到前台补一次提醒
+        if self._update_ready_source and getattr(self, "_update_prompt_pending", False):
+            QTimer.singleShot(400, self._maybe_prompt_restart)
         if not self._booted:
             self._booted = True
             pending = self._pending_input
