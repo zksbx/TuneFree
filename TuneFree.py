@@ -93,7 +93,7 @@ try:  # 版本号统一放在 version.py，老版本打包里没有这个文件�
         SITE_URL, SITE_PRIMARY, SITE_PAGE, LANZOU_URL, LANZOU_PWD,
     )
 except Exception:  # pragma: no cover
-    VERSION = "3.2.4"
+    VERSION = "3.2.5"
     DOWNLOAD_URL = ""
     LANZOU_URL = ""
     LANZOU_PWD = ""
@@ -600,31 +600,89 @@ def write_update_script(source_dir, target_dir, exe_name="TuneFree.exe"):
     """写一个「等本进程退出后覆盖安装」的 bat，返回脚本路径。
 
     Windows 不让运行中的 exe 覆盖自己，只能把活交给外部脚本：
-    死等本进程 PID 消失 → robocopy 覆盖 → 启动新版 → 清理临时文件。
+    死等本进程 PID 消失 → 再等 exe 真正解锁 → robocopy 覆盖 → 按内容校验 → 启动新版。
+
+    旧版只等 PID 消失就 robocopy，进程刚退或杀毒软件扫包时 TuneFree.exe 还锁着，
+    `/R:2` 等 2 秒就跳过：_internal 全换新、exe 还是旧版，脚本照常启动旧 exe，
+    用户看到的就是「更新了但版本没变」。现在复制后按内容核对，失败则保留
+    TuneFree.exe.new，由程序下次启动补装。
     bat 里有中文路径，必须 GBK + CRLF，否则 cmd 会乱码。
     """
     import tempfile
 
     pid = os.getpid()
     script = os.path.join(tempfile.gettempdir(), "TuneFree_update_%d.bat" % pid)
+    tune = os.path.join(target_dir, exe_name)
     lines = [
         "@echo off",
         "chcp 936 >nul",
+        'set "TARGET=%s"' % target_dir,
+        'set "SOURCE=%s"' % source_dir,
+        'set "TUNE=%s"' % tune,
+        "set /a TRIES=0",
         ":wait",
         'tasklist /FI "PID eq %d" 2>nul | find "%d" >nul' % (pid, pid),
         "if not errorlevel 1 (",
         "  timeout /t 1 /nobreak >nul",
         "  goto wait",
         ")",
-        'robocopy "%s" "%s" /E /IS /IT /R:2 /W:1 /NFL /NDL /NJH /NJS /NC /NS >nul'
-        % (source_dir, target_dir),
-        'start "" "%s"' % os.path.join(target_dir, exe_name),
-        'rd /s /q "%s"' % source_dir,
-        'del "%~f0"',
+        ":wait_unlock",
+        "set /a TRIES+=1",
+        "if %TRIES% GTR 60 goto failed",
+        '(call )>>"%TUNE%" 2>nul && goto copy_files',
+        "timeout /t 1 /nobreak >nul",
+        "goto wait_unlock",
+        ":copy_files",
+        'robocopy "%SOURCE%" "%TARGET%" /E /IS /IT /R:30 /W:1 /NFL /NDL /NJH /NJS /NC /NS >nul',
+        'fc /b "%SOURCE%\\TuneFree.exe" "%TUNE%" >nul 2>&1',
+        "if errorlevel 1 goto failed",
+        'start "" "%TUNE%"',
+        'rd /s /q "%SOURCE%"',
+        'start "" /b cmd /c "timeout /t 2 >nul & del /f /q ""%~f0"""',
+        "exit /b 0",
+        ":failed",
+        '> "%TARGET%\\更新未完成.txt" echo TuneFree.exe 被占用，本次更新没换成功。',
+        '>> "%TARGET%\\更新未完成.txt" echo 新版已放到 TuneFree.exe.new，下次启动主程序会自动补装。',
+        'if exist "%SOURCE%\\TuneFree.exe" copy /y "%SOURCE%\\TuneFree.exe" "%TUNE%.new" >nul 2>&1',
+        'start "" "%TUNE%"',
+        'start "" /b cmd /c "timeout /t 2 >nul & del /f /q ""%~f0"""',
+        "exit /b 1",
     ]
     with open(script, "w", encoding="gbk", newline="\r\n") as fh:
         fh.write("\n".join(lines) + "\n")
     return script
+
+
+def _apply_pending_update():
+    """启动时补装上次没换成的 TuneFree.exe.new。
+
+    Windows 不允许覆盖运行中的 exe，但允许给它改名：先把当前 exe 改名成
+    .old，再把 .new 就位，下次启动就是新版。只在打包版生效。
+    """
+    if not getattr(sys, "frozen", False):
+        return False
+    exe = Path(sys.executable)
+    new = exe.with_name(exe.name + ".new")
+    if not new.is_file():
+        return False
+    old = exe.with_name(exe.name + ".old")
+    try:
+        if old.exists():
+            old.unlink()
+    except OSError:
+        pass
+    try:
+        os.rename(exe, old)
+        os.replace(new, exe)
+    except OSError:
+        logging.warning("补装 TuneFree.exe.new 失败", exc_info=True)
+        return False
+    try:
+        (exe.parent / "更新未完成.txt").unlink()
+    except OSError:
+        pass
+    logging.info("已补装更新包：%s", new)
+    return True
 
 
 class UpdateDownloader(QObject):
@@ -837,15 +895,19 @@ QLineEdit#search, QLineEdit#numInput, QSpinBox#numInput {
 }
 QLineEdit#search:focus, QSpinBox#numInput:focus { border-color: #b9b5a8; background: #ffffff; }
 
-QCheckBox { color: #3f3d35; font-size: 9.5pt; spacing: 7px; }
+QCheckBox { color: #4C5052; font-size: 9.5pt; spacing: 8px; padding: 1px 0; }
 QCheckBox::indicator {
-    width: 15px; height: 15px;
-    border: 1px solid #cfcdc4;
+    margin: 0 1px; width: 16px; height: 16px;
+    border: 1px solid #CAC5B8;
     border-radius: 5px;
-    background: #ffffff;
+    background: #FCFAF5;
 }
-QCheckBox::indicator:hover { border-color: #cf4a12; }
-QCheckBox::indicator:checked { background: #cf4a12; border-color: #cf4a12; image: url({CHECK}); }
+QCheckBox::indicator:hover { border-color: #B3551D; background: #F5E8DC; }
+QCheckBox::indicator:pressed { background: #DDBFA8; }
+QCheckBox::indicator:checked { background: #B3551D; border-color: #B3551D; image: url({CHECK}); }
+QCheckBox::indicator:checked:hover { background: #8D4316; border-color: #8D4316; }
+QCheckBox::indicator:disabled { background: #F5F2EA; border-color: #EAE6DB; }
+QCheckBox:disabled { color: #959891; }
 
 QPushButton#primaryBtn {
     background: #26251e;
@@ -977,26 +1039,30 @@ QToolTip {
 UI_EXTRA_LIGHT = """
 QLabel#selCount { color: #cf4a12; font-size: 8.4pt; font-weight: 600; }
 QTreeView::indicator, QTreeWidget::indicator {
-    width: 13px; height: 13px; border: 1px solid #cfcdc4; border-radius: 4px; background: #ffffff;
+    width: 16px; height: 16px; border: 1px solid #CAC5B8; border-radius: 5px; background: #FCFAF5;
 }
+QTreeView::indicator:hover, QTreeWidget::indicator:hover { border-color: #B3551D; }
 QTreeView::indicator:checked, QTreeWidget::indicator:checked {
-    background: #26251e; border-color: #26251e; image: url({CHECK});
+    background: #B3551D; border-color: #B3551D; image: url({CHECK});
 }
 QTreeView::indicator:indeterminate, QTreeWidget::indicator:indeterminate {
-    background: #a8a396; border-color: #a8a396; image: url({DASH});
+    background: #959891; border-color: #959891; image: url({DASH});
 }
 QFrame#optPanel { background: #ffffff; border: 1px solid #e6e5e0; border-radius: 14px; }
 QLabel#optTitle { color: #26251e; font-size: 10pt; font-weight: 600; }
 QLabel#optHint { color: #8b877c; font-size: 8.4pt; }
-QRadioButton { color: #3f3d35; font-size: 9.2pt; spacing: 7px; padding: 2px 0; }
+QRadioButton { color: #4C5052; font-size: 9.2pt; spacing: 8px; padding: 2px 0; }
 QRadioButton::indicator {
-    width: 14px; height: 14px; border: 1px solid #cfcdc4; border-radius: 7px; background: #ffffff;
+    margin: 0 1px; width: 16px; height: 16px; border: 1px solid #CAC5B8; border-radius: 8px; background: #FCFAF5;
 }
+QRadioButton::indicator:hover { border-color: #B3551D; }
 QRadioButton::indicator:checked {
-    border: 1px solid #cf4a12;
+    border: 1px solid #B3551D;
     background: qradialgradient(cx:0.5, cy:0.5, radius:0.5, fx:0.5, fy:0.5,
-        stop:0 #ffffff, stop:0.34 #ffffff, stop:0.44 #cf4a12, stop:1 #cf4a12);
+        stop:0 #FCFAF5, stop:0.34 #FCFAF5, stop:0.44 #B3551D, stop:1 #B3551D);
 }
+QRadioButton::indicator:disabled { border-color: #EAE6DB; background: #F5F2EA; }
+QRadioButton:disabled { color: #959891; }
 
 QMessageBox { background: #f7f7f4; }
 QMessageBox QLabel { color: #26251e; }
@@ -1115,26 +1181,30 @@ QLabel#changeHint { color: #5f6367; font-size: 8pt; }
 QTreeWidget#sideTree { background: transparent; border: none; outline: none; font-size: 9.2pt; color: #cdcdcd; padding: 2px 0px; }
 QTreeWidget#sideTree::branch { background: transparent; border: none; }
 QTreeView::indicator, QTreeWidget::indicator {
-    width: 13px; height: 13px; border: 1px solid #34383b; border-radius: 4px; background: #121212;
+    width: 16px; height: 16px; border: 1px solid #3B4041; border-radius: 5px; background: #121416;
 }
+QTreeView::indicator:hover, QTreeWidget::indicator:hover { border-color: #E88C52; }
 QTreeView::indicator:checked, QTreeWidget::indicator:checked {
-    background: #ffffff; border-color: #ffffff; image: url({CHECK});
+    background: #E88C52; border-color: #E88C52; image: url({CHECK});
 }
 QTreeView::indicator:indeterminate, QTreeWidget::indicator:indeterminate {
-    background: #5f6367; border-color: #5f6367; image: url({DASH});
+    background: #8B8D86; border-color: #8B8D86; image: url({DASH});
 }
 QFrame#optPanel { background: #121212; border: 1px solid #242728; border-radius: 14px; }
 QLabel#optTitle { color: #f4f4f6; font-size: 10pt; font-weight: 600; }
 QLabel#optHint { color: #75797d; font-size: 8.4pt; }
-QRadioButton { color: #cdcdcd; font-size: 9.2pt; spacing: 7px; padding: 2px 0; }
+QRadioButton { color: #B3B2AA; font-size: 9.2pt; spacing: 8px; padding: 2px 0; }
 QRadioButton::indicator {
-    width: 14px; height: 14px; border: 1px solid #34383b; border-radius: 7px; background: #121212;
+    margin: 0 1px; width: 16px; height: 16px; border: 1px solid #3B4041; border-radius: 8px; background: #121416;
 }
+QRadioButton::indicator:hover { border-color: #E88C52; }
 QRadioButton::indicator:checked {
-    border: 1px solid #57c1ff;
+    border: 1px solid #E88C52;
     background: qradialgradient(cx:0.5, cy:0.5, radius:0.5, fx:0.5, fy:0.5,
-        stop:0 #121212, stop:0.34 #121212, stop:0.44 #57c1ff, stop:1 #57c1ff);
+        stop:0 #121416, stop:0.34 #121416, stop:0.44 #E88C52, stop:1 #E88C52);
 }
+QRadioButton::indicator:disabled { border-color: #24292A; background: #202426; }
+QRadioButton:disabled { color: #6D706B; }
 
 QMessageBox { background: #0d0d0d; }
 QMessageBox QLabel { color: #f4f4f6; }
@@ -1319,15 +1389,19 @@ QLineEdit#search, QLineEdit#numInput, QSpinBox#numInput {
 }
 QLineEdit#search:focus, QSpinBox#numInput:focus { border-color: #3d4145; background: #17181b; }
 
-QCheckBox { color: #cdcdcd; font-size: 9.5pt; spacing: 7px; }
+QCheckBox { color: #B3B2AA; font-size: 9.5pt; spacing: 8px; padding: 1px 0; }
 QCheckBox::indicator {
-    width: 15px; height: 15px;
-    border: 1px solid #34383b;
+    margin: 0 1px; width: 16px; height: 16px;
+    border: 1px solid #3B4041;
     border-radius: 5px;
-    background: #121212;
+    background: #121416;
 }
-QCheckBox::indicator:hover { border-color: #57c1ff; }
-QCheckBox::indicator:checked { background: #57c1ff; border-color: #57c1ff; image: url({CHECK}); }
+QCheckBox::indicator:hover { border-color: #E88C52; background: #33261F; }
+QCheckBox::indicator:pressed { background: #5C4331; }
+QCheckBox::indicator:checked { background: #E88C52; border-color: #E88C52; image: url({CHECK}); }
+QCheckBox::indicator:checked:hover { background: #FFB381; border-color: #FFB381; }
+QCheckBox::indicator:disabled { background: #202426; border-color: #24292A; }
+QCheckBox:disabled { color: #6D706B; }
 
 QPushButton#primaryBtn {
     background: #ffffff;
@@ -1426,6 +1500,8 @@ QToolTip {
 """
 _CHECK_ICON = ""
 _DASH_ICON = ""
+_CHECK_ICON_DARK = ""
+_DASH_ICON_DARK = ""
 
 
 def cover_pixmap(source, size, dpr=1.0, radius=0):
@@ -1466,21 +1542,31 @@ def round_pixmap(pix, radius):
     return out
 
 
-def check_icon_path():
-    """把勾选用的对勾画成 PNG 存到缓存目录，QSS 里引用它。"""
-    global _CHECK_ICON
-    if _CHECK_ICON:
-        return _CHECK_ICON
-    _CHECK_ICON = _glyph_icon("check")
+def check_icon_path(dark=False):
+    """把勾选用的对勾画成 PNG 存到缓存目录，QSS 里引用它。
+
+    浅色主题底色是深橙，用白勾；深色主题底色是亮橙，白勾看不清，
+    改用接近页面底色的深勾。
+    """
+    global _CHECK_ICON, _CHECK_ICON_DARK
+    if dark:
+        if not _CHECK_ICON_DARK:
+            _CHECK_ICON_DARK = _glyph_icon("check", "#1A1D1F")
+        return _CHECK_ICON_DARK
+    if not _CHECK_ICON:
+        _CHECK_ICON = _glyph_icon("check")
     return _CHECK_ICON
 
 
-def dash_icon_path():
-    """半选态用的一条横线。"""
-    global _DASH_ICON
-    if _DASH_ICON:
-        return _DASH_ICON
-    _DASH_ICON = _glyph_icon("dash")
+def dash_icon_path(dark=False):
+    """半选态用的一条横线，配色同勾。"""
+    global _DASH_ICON, _DASH_ICON_DARK
+    if dark:
+        if not _DASH_ICON_DARK:
+            _DASH_ICON_DARK = _glyph_icon("dash", "#1A1D1F")
+        return _DASH_ICON_DARK
+    if not _DASH_ICON:
+        _DASH_ICON = _glyph_icon("dash")
     return _DASH_ICON
 
 
@@ -1517,9 +1603,10 @@ def caret_icon_path(dark=False):
     return url
 
 
-def _glyph_icon(kind):
+def _glyph_icon(kind, color="#ffffff"):
     base = os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()
-    path = os.path.join(base, "TuneFree", "cache", "%s.png" % kind)
+    name = kind if color.upper() == "#FFFFFF" else "%s_%s" % (kind, color.lstrip("#").upper())
+    path = os.path.join(base, "TuneFree", "cache", "%s.png" % name)
     try:
         if not os.path.exists(path):
             os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -1527,7 +1614,7 @@ def _glyph_icon(kind):
             pm.fill(QColor(0, 0, 0, 0))
             p = QPainter(pm)
             p.setRenderHint(QPainter.Antialiasing, True)
-            pen = QPen(QColor("#ffffff"), 3.4)
+            pen = QPen(QColor(color), 3.4)
             pen.setCapStyle(Qt.RoundCap)
             pen.setJoinStyle(Qt.RoundJoin)
             p.setPen(pen)
@@ -1536,7 +1623,12 @@ def _glyph_icon(kind):
             else:
                 p.drawLine(QPointF(7.5, 14.0), QPointF(20.5, 14.0))
             p.end()
-            pm.save(path, "PNG")
+            # 缓存目录写不进去时宁可返回空、让 QSS 用纯色块兜底，
+            # 也不要给 QSS 一个不存在的图片路径（那样勾直接不显示）。
+            if not pm.save(path, "PNG"):
+                return ""
+        elif os.path.getsize(path) <= 0:
+            return ""
     except Exception:
         return ""
     return path.replace(os.sep, "/")
@@ -2512,8 +2604,9 @@ class ChipButton(QAbstractButton):
         r = self._check_rect()
         state = int(getattr(self, "check_state", 0))
         if state:
-            _round_rect(p, r, 4, c["accent"])
-            pen = QPen(QColor("#ffffff"), 1.8)
+            _round_rect(p, r, 5, c["accent"])
+            # 勾色跟主题走：浅色主题底色深橙用白勾，深色主题亮橙用页面色深勾
+            pen = QPen(QColor(c["page"]), 2.0)
             pen.setCapStyle(Qt.RoundCap)
             pen.setJoinStyle(Qt.RoundJoin)
             p.setPen(pen)
@@ -2526,7 +2619,7 @@ class ChipButton(QAbstractButton):
                                 QPointF(r.right() - 3.4, r.center().y() - 3.0)])
         else:
             edge = QColor(c["line2"])
-            _round_outline(p, r.adjusted(0.75, 0.75, -0.75, -0.75), 4, edge, 1.5)
+            _round_outline(p, r.adjusted(0.5, 0.5, -0.5, -0.5), 5, edge, 1.0)
 
     def paintEvent(self, _ev):
         p = QPainter(self)
@@ -5070,9 +5163,15 @@ class ConvertDialog(QDialog):
         lay.addWidget(hint)
         lay.addSpacing(16)
 
-        self.cb_keep = QCheckBox("保留源文件（原文件不动）")
+        self.cb_keep = QCheckBox("保留源文件")
         self.cb_keep.setChecked(True)
         lay.addWidget(self.cb_keep)
+        # 说明太长，塞进复选框会被 368px 的卡片裁掉，单独一行换行显示
+        self.cb_keep_hint = QLabel("不勾选会在转完后删flac或mgg 勾选不删")
+        self.cb_keep_hint.setObjectName("optHint")
+        self.cb_keep_hint.setWordWrap(True)
+        self.cb_keep_hint.setContentsMargins(24, 2, 0, 0)
+        lay.addWidget(self.cb_keep_hint)
         self.cb_embed = QCheckBox("嵌入封面")
         self.cb_embed.setChecked(bool(embed_cover))
         self.cb_embed.setToolTip("给转出来的 MP3 嵌入内嵌封面；已生成的 MP3 可以选择「覆盖」重新生成嵌入封面")
@@ -5087,6 +5186,7 @@ class ConvertDialog(QDialog):
         grid.setHorizontalSpacing(16)
         grid.setVerticalSpacing(10)
         self.rb_bitrate = {}
+        self._bitrate_group = QButtonGroup(self)
         known = ("320k", "256k", "192k", "128k")
         pick = bitrate if bitrate in known else "320k"
         for i, (value, text) in enumerate((("320k", "320 kbps · 最高"), ("256k", "256 kbps"),
@@ -5094,6 +5194,7 @@ class ConvertDialog(QDialog):
             rb = QRadioButton(text)
             rb.setCursor(Qt.PointingHandCursor)
             rb.setChecked(value == pick)
+            self._bitrate_group.addButton(rb)
             self.rb_bitrate[value] = rb
             grid.addWidget(rb, i // 2, i % 2)
         lay.addLayout(grid)
@@ -5107,12 +5208,18 @@ class ConvertDialog(QDialog):
         row2.setSpacing(22)
         self.rb_skip = QRadioButton("跳过（保留已有文件）")
         self.rb_over = QRadioButton("覆盖")
+        self._exist_group = QButtonGroup(self)
         for rb in (self.rb_skip, self.rb_over):
             rb.setCursor(Qt.PointingHandCursor)
+            self._exist_group.addButton(rb)
             row2.addWidget(rb)
         self.rb_skip.setChecked(True)
         row2.addStretch(1)
         lay.addLayout(row2)
+        skip_hint = QLabel("跳过会保留原MP3文件（码率不变）")
+        skip_hint.setObjectName("optHint")
+        skip_hint.setWordWrap(True)
+        lay.addWidget(skip_hint)
         lay.addSpacing(20)
 
         btns = QHBoxLayout()
@@ -7251,12 +7358,16 @@ class TuneFreeWindow(QMainWindow):
 
     def apply_stylesheet(self):
         qss = (DARK_STYLESHEET + UI_EXTRA_DARK) if self.is_dark else (LIGHT_STYLESHEET + UI_EXTRA_LIGHT)
-        icon = check_icon_path()
+        icon = check_icon_path(self.is_dark)
         if icon:
             qss = qss.replace("{CHECK}", icon)
-        dash = dash_icon_path()
+        else:
+            qss = qss.replace(" image: url({CHECK});", "").replace("image: url({CHECK});", "")
+        dash = dash_icon_path(self.is_dark)
         if dash:
             qss = qss.replace("{DASH}", dash)
+        else:
+            qss = qss.replace(" image: url({DASH});", "").replace("image: url({DASH});", "")
         caret = caret_icon_path(self.is_dark)
         if caret:
             qss = qss.replace("{CARET}", caret)
@@ -9117,6 +9228,13 @@ QPushButton#swatchBtn { border-radius: 8px; border: 1px solid %(line)s; }
                             embed_cover=self.cb_embed_cover.isChecked())
         if dlg.exec() != QDialog.Accepted:
             return
+        # 弹窗里选的码率同步回主界面设置：不然下次再开弹窗又回到旧值，
+        # 用户会以为“选了码率但没记住”。
+        for value, rb in (("320k", self.rb_320), ("256k", self.rb_256),
+                          ("192k", self.rb_192), ("128k", self.rb_128)):
+            if value == dlg.bitrate:
+                rb.setChecked(True)      # 触发 toggled → on_options_changed 落设置
+                break
         mp3_dir = os.path.join(self.output_root(), "mp3") if self.output_root() else ""
         if not mp3_dir:
             self.info("没有输出位置", "先选一个歌曲文件夹，或者在设置里指定一个输出目录。")
@@ -10527,6 +10645,8 @@ def run_gui(argv=None):
         app.setWindowIcon(icon)
     window = TuneFreeWindow()
     window.show()
+    if _apply_pending_update():
+        QTimer.singleShot(1500, lambda: window.notify("更新已就绪，重启程序后生效", 5000))
     return app.exec()
 if __name__ == "__main__":
     raise SystemExit(run_gui())

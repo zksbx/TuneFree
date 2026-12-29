@@ -118,9 +118,9 @@ Output files keep the original names, so you can copy them straight onto a phone
 
 - **Latest**: GitHub Releases → https://github.com/zksbx/TuneFree/releases/latest
 - **Mainland mirror (Lanzou)**: https://wwbtj.lanzoup.com/TuneFree-new
-- **Current version `3.2.4`**: updates download silently in the background, volume control on the immersive page; plain flac / ogg / mp3 auto-filed by format, library covers no longer spin forever; refresh button and auto-reconcile on window focus, copy and folded author note
+- **Current version `3.2.5`**: a failed in-place update no longer leaves you on the old build (waits for the file to be writable, verifies byte by byte, keeps the package and reports when it can't); MP3 dialog bitrate radios and the chosen bitrate are fixed; radio/checkbox dots no longer get clipped on the left
 - Changelogs: the website's history section, or the `发布说明-v*.md` files in this repo
-- Package size: `74.32 MB` (`TuneFree-v3.2.4-win64.zip`)
+- Package size: `74.32 MB` (`TuneFree-v3.2.5-win64.zip`)
 
 ## Update check
 
