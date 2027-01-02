@@ -74,6 +74,27 @@ function looksLikeAudio(buf, got) {
   return b[0] === 0xff && (b[1] & 0xe0) === 0xe0;
 }
 
+/**
+ * 在指定模块里找导出符号，找不到返回 null。
+ * Frida 17 移除了 Module.findExportByName，改用模块对象自己的 findExportByName；
+ * 旧版 Frida 没有模块实例方法时再退回老接口。
+ */
+function findExport(moduleName, symbol) {
+  var mod = null;
+  try {
+    mod = Process.getModuleByName(moduleName);
+  } catch (e) {
+    return null;
+  }
+  if (typeof mod.findExportByName === "function") {
+    return mod.findExportByName(symbol);
+  }
+  if (typeof Module.findExportByName === "function") {
+    return Module.findExportByName(moduleName, symbol);
+  }
+  return null;
+}
+
 /** 把 5 个符号全部找出来并绑定成 NativeFunction，只在第一次调用时做。 */
 function bindSymbols() {
   if (BOUND !== null) {
@@ -83,7 +104,7 @@ function bindSymbols() {
   var missing = [];
   var addr = {};
   for (var key in SYMBOLS) {
-    var a = Module.findExportByName(TARGET_DLL, SYMBOLS[key]);
+    var a = findExport(TARGET_DLL, SYMBOLS[key]);
     if (a === null) {
       missing.push(SYMBOLS[key]);
     }
@@ -142,8 +163,8 @@ function bindValloc() {
   if (VALLOC !== null) {
     return VALLOC;
   }
-  var alloc = Module.findExportByName("kernel32.dll", "VirtualAlloc");
-  var release = Module.findExportByName("kernel32.dll", "VirtualFree");
+  var alloc = findExport("kernel32.dll", "VirtualAlloc");
+  var release = findExport("kernel32.dll", "VirtualFree");
   if (alloc === null || release === null) {
     throw new Error("找不到 kernel32 的 VirtualAlloc，无法分配解密缓冲");
   }
@@ -191,9 +212,9 @@ function bindKernel32() {
   if (K32 !== null) {
     return K32;
   }
-  var create = Module.findExportByName("kernel32.dll", "CreateFileW");
-  var write = Module.findExportByName("kernel32.dll", "WriteFile");
-  var close = Module.findExportByName("kernel32.dll", "CloseHandle");
+  var create = findExport("kernel32.dll", "CreateFileW");
+  var write = findExport("kernel32.dll", "WriteFile");
+  var close = findExport("kernel32.dll", "CloseHandle");
   if (create === null || write === null || close === null) {
     throw new Error("找不到 kernel32 的写入接口，退回 Frida 写盘");
   }
